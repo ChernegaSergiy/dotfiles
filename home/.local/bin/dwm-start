@@ -1,0 +1,16 @@
+#!/bin/sh
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+feh --no-fehbg --bg-fill "$HOME/.local/share/backgrounds/summer-harbor.png"
+if command -v picom >/dev/null 2>&1; then
+    picom --config "$HOME/.config/picom/picom.conf" &
+fi
+setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
+dunst &
+udiskie --smart-tray &
+cmd-polkit-agent -c "dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' -nb '#192039' -nf '#192039' -sb '#9badff' -sf '#11182e' -p 'Password:'" &
+/usr/libexec/xdg-desktop-portal-gtk &
+/usr/libexec/xdg-desktop-portal &
+xss-lock -- slock &
+slstatus &
+dwm-live-wallpaper &
+exec "$HOME/.local/bin/dwm-tray"
