@@ -1,0 +1,46 @@
+[global]
+    monitor = 0
+    follow = keyboard
+    origin = top-right
+    offset = (12, 38)
+    width = (184, 340)
+    height = (0, 320)
+    font = JetBrainsMono Nerd Font Mono 10
+    frame_width = 1
+    frame_color = "#4c4355"
+    corner_radius = 0
+    padding = 10
+    horizontal_padding = 14
+    gap_size = 5
+    format = "<b>%s</b>\n%b"
+    progress_bar_height = 3
+    progress_bar_frame_width = 0
+    progress_bar_min_width = 156
+    progress_bar_max_width = 300
+    highlight = "#9badff"
+
+[urgency_low]
+    background = "#192039"
+    foreground = "#d8d5df"
+
+[urgency_normal]
+    background = "#192039"
+    foreground = "#e4e0e9"
+
+[urgency_critical]
+    background = "#192039"
+    foreground = "#f7f3fa"
+    frame_color = "#ff7285"
+    timeout = 0
+
+[volume]
+    appname = "dwm-volume"
+    format = "%s"
+    icon_position = off
+    history_ignore = yes
+
+[brightness]
+    appname = "dwm-brightness"
+    format = "%s"
+    icon_position = off
+    history_ignore = yes
