@@ -1,0 +1,11 @@
+#!/bin/sh
+case "$1" in
+    up) step=5%+ ;;
+    down) step=5%- ;;
+    *) exit 2 ;;
+esac
+state=$(brightnessctl -c backlight -m set "$step") || exit 1
+percent=$(printf '%s\n' "$state" | awk -F, '$4 ~ /^[0-9]+%$/ { print $4; exit }')
+[ -n "$percent" ] || exit 1
+exec dunstify -a dwm-brightness -h string:x-dunst-stack-tag:dwm-brightness \
+    -h "int:value:${percent%\%}" -t 1300 "Яскравість $percent"

@@ -1,0 +1,18 @@
+#!/bin/sh
+export LC_NUMERIC=C
+sink=@DEFAULT_AUDIO_SINK@
+case "$1" in
+    up) wpctl set-volume -l 1.0 "$sink" 5%+ ;;
+    down) wpctl set-volume "$sink" 5%- ;;
+    mute) wpctl set-mute "$sink" toggle ;;
+    *) exit 2 ;;
+esac || exit 1
+
+state=$(LC_ALL=C wpctl get-volume "$sink") || exit 1
+percent=$(printf '%s\n' "$state" | awk '{ printf "%.0f", $2 * 100 }')
+case "$state" in
+    *'[MUTED]'*) label="Звук вимкнено"; level=0 ;;
+    *) label="Гучність $percent%"; level=$percent ;;
+esac
+dunstify -a dwm-volume -h string:x-dunst-stack-tag:dwm-volume \
+    -h "int:value:$level" -t 1300 "$label"
