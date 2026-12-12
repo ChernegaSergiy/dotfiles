@@ -35,7 +35,7 @@ git clone --depth=1 https://github.com/romkatv/powerlevel10k.git ~/.oh-my-zsh/cu
 git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/zsh-syntax-highlighting
 ```
 
-The configuration also loads NVM and the system command-not-found handler when available. It adds `/opt/cmake-3.30/bin` and `~/.local/bin` to `PATH`. The optional `home/export-esp.sh` sets paths for the Espressif Rust toolchain.
+The configuration also loads NVM and the system command-not-found handler when available. It adds `~/.local/bin` to `PATH`.
 
 ## Wallpapers
 
