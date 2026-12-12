@@ -26,14 +26,16 @@ The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot
 
 ## Shell
 
-The shell setup uses Zsh with Oh My Zsh, the Powerlevel10k theme, and zsh-syntax-highlighting. Its configuration belongs in `home/.zshrc` and `home/.p10k.zsh`. Install these components before copying the files, because the Oh My Zsh installer replaces an existing `~/.zshrc`:
+The shell setup uses Zsh with Oh My Zsh, the Powerlevel10k theme, the bundled `git` plugin, and zsh-syntax-highlighting sourced from `~/zsh-syntax-highlighting/`. The shell and prompt settings are in `home/.zshrc` and `home/.p10k.zsh`. Install these components before copying the files, because the Oh My Zsh installer replaces an existing `~/.zshrc`:
 
 ```sh
 sudo dnf install zsh git curl
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
 git clone --depth=1 https://github.com/romkatv/powerlevel10k.git ~/.oh-my-zsh/custom/themes/powerlevel10k
-git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting
+git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/zsh-syntax-highlighting
 ```
+
+The configuration also loads NVM and the system command-not-found handler when available. It adds local tool directories to `PATH` and looks for Grok completions in `~/.grok/completions/zsh`. The optional `home/export-esp.sh` sets paths for the Espressif Rust toolchain.
 
 ## Wallpapers
 
