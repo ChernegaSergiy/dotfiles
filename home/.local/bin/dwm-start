@@ -12,5 +12,4 @@ cmd-polkit-agent -c "dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' -nb '#1920
 /usr/libexec/xdg-desktop-portal &
 xss-lock -- slock &
 slstatus &
-# dwm-live-wallpaper &
 exec "$HOME/.local/bin/dwm-tray"

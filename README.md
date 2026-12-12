@@ -1,6 +1,6 @@
 # dwm setup for Fedora
 
-The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray. The static and live wallpapers are in `home/.local/share/backgrounds/`.
+The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray.
 
 ## Screenshots
 
@@ -51,11 +51,9 @@ git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/z
 
 The configuration also loads NVM and the system command-not-found handler when available. It adds `~/.local/bin` to `PATH`.
 
-## Wallpapers
+## Wallpaper
 
-The `dwm-live-wallpaper` script plays `summer-harbor.mp4` on X11 using GTK 3 and GStreamer. It requires the system Python installation with PyGObject and Cairo, the ximagesink plugin, and an MPEG-4 decoder. The session uses `summer-harbor.png` as its static background.
-
-The repository includes the scene layers, rendering scripts, and source clip at `home/.local/share/backgrounds/harbor-scene/assets/harbor-source.mp4`. After restoring the files, run `python3 ~/.local/share/backgrounds/harbor-scene/render.py` to render the wallpaper again. The renderer requires NumPy, OpenCV, and FFmpeg.
+The session uses feh to display `home/.local/share/backgrounds/summer-harbor.png`.
 
 ## Contributing
 
