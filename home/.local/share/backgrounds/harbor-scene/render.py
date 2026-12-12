@@ -8,7 +8,7 @@ h=Path.home()
 def read(path,size):
     return cv.resize(cv.imread(str(path)),size,interpolation=cv.INTER_LANCZOS4)
 still=read(h/'.local/share/backgrounds/summer-harbor.png',(1920,1080))
-source=h/'Відео/IMG_0182.MP4'
+source=Path(__file__).resolve().parent/'assets'/'harbor-source.mp4'
 cap=cv.VideoCapture(str(source))
 frames=[]
 while True:

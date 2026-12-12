@@ -28,4 +28,4 @@ The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot
 
 The `dwm-live-wallpaper` script plays `summer-harbor.mp4` on X11 using GTK 3 and GStreamer. It requires the system Python installation with PyGObject and Cairo, the ximagesink plugin, and an MPEG-4 decoder. The session uses `summer-harbor.png` as its static background.
 
-The repository includes the scene layers, rendering scripts, and source clip at `~/Відео/IMG_0182.MP4`. After restoring the files, run `python3 ~/.local/share/backgrounds/harbor-scene/render.py` to render the wallpaper again. The renderer requires NumPy, OpenCV, and FFmpeg.
+The repository includes the scene layers, rendering scripts, and source clip at `home/.local/share/backgrounds/harbor-scene/assets/harbor-source.mp4`. After restoring the files, run `python3 ~/.local/share/backgrounds/harbor-scene/render.py` to render the wallpaper again. The renderer requires NumPy, OpenCV, and FFmpeg.
