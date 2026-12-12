@@ -53,7 +53,7 @@ The configuration also loads NVM and the system command-not-found handler when a
 
 ## Wallpaper
 
-The session uses feh to display `home/.local/share/backgrounds/summer-harbor.png`.
+At login, dwm-start randomly selects Summer Harbor or Alpine Observatory and displays it with feh. Harbor uses a periwinkle accent and Alpine uses a peach accent. The session applies matching colors to the dwm bar and borders, dmenu, st, and Dunst.
 
 ## Contributing
 
