@@ -1,5 +1,4 @@
 setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
 dunst &
 udiskie &
-cmd-polkit-agent -c "dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' -nb '#192039' -nf '#192039' -sb '#9badff' -sf '#11182e' -p 'Password:'" &
 slstatus &
