@@ -24,6 +24,17 @@ The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd 
 
 The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts use maim and xclip.
 
+## Shell
+
+The shell setup uses Zsh with Oh My Zsh, the Powerlevel10k theme, and zsh-syntax-highlighting. Its configuration belongs in `home/.zshrc` and `home/.p10k.zsh`. Install these components before copying the files, because the Oh My Zsh installer replaces an existing `~/.zshrc`:
+
+```sh
+sudo dnf install zsh git curl
+sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
+git clone --depth=1 https://github.com/romkatv/powerlevel10k.git ~/.oh-my-zsh/custom/themes/powerlevel10k
+git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting
+```
+
 ## Wallpapers
 
 The `dwm-live-wallpaper` script plays `summer-harbor.mp4` on X11 using GTK 3 and GStreamer. It requires the system Python installation with PyGObject and Cairo, the ximagesink plugin, and an MPEG-4 decoder. The session uses `summer-harbor.png` as its static background.
