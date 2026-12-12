@@ -186,6 +186,7 @@ static void movemouse(const Arg *arg);
 static Client *nexttiled(Client *c);
 static void pop(Client *c);
 static void propertynotify(XEvent *e);
+static void reloadpalette(void);
 static void quit(const Arg *arg);
 static Monitor *recttomon(int x, int y, int w, int h);
 static void resize(Client *c, int x, int y, int w, int h, int interact);
@@ -1441,6 +1442,59 @@ pop(Client *c)
 	arrange(c->mon);
 }
 
+/* Re-read the palette that dwm-wallpaper publishes on the root window:
+ * "bg fg border accent on_accent st_bg st_fg", each as #rrggbb. */
+void
+reloadpalette(void)
+{
+	static const char *env[] = { "DWM_BG", "DWM_FG", "DWM_BORDER", "DWM_ACCENT",
+		"DWM_ON_ACCENT", "DWM_ST_BG", "DWM_ST_FG" };
+	static char col[LENGTH(env)][8];
+	char text[128], next[LENGTH(env)][8];
+	unsigned int n;
+	size_t i;
+	int off = 0, len;
+	Monitor *m;
+	Client *c;
+	TrayIcon *t;
+
+	if (!gettextprop(root, XInternAtom(dpy, "_DWM_PALETTE", False), text, sizeof text))
+		return;
+	for (n = 0; n < LENGTH(env); n++, off += len) {
+		if (sscanf(text + off, " %7s%n", next[n], &len) != 1)
+			return;
+		if (next[n][0] != '#' || strlen(next[n]) != 7
+		|| strspn(next[n] + 1, "0123456789abcdefABCDEF") != 6)
+			return;
+	}
+	memcpy(col, next, sizeof col);
+	/* new terminals and dmenu inherit these */
+	for (i = 0; i < LENGTH(env); i++)
+		setenv(env[i], col[i], 1);
+
+	colors[SchemeNorm][ColBg] = col[0];
+	colors[SchemeNorm][ColFg] = col[1];
+	colors[SchemeNorm][ColBorder] = col[2];
+	colors[SchemeSel][ColBg] = colors[SchemeSel][ColBorder] = col[3];
+	colors[SchemeSel][ColFg] = col[4];
+	for (i = 0; i < LENGTH(colors); i++) {
+		drw_scm_free(drw, scheme[i], 3);
+		scheme[i] = drw_scm_create(drw, colors[i], 3);
+	}
+
+	for (m = mons; m; m = m->next)
+		for (c = m->clients; c; c = c->next)
+			XSetWindowBorder(dpy, c->win,
+				scheme[c == selmon->sel ? SchemeSel : SchemeNorm][ColBorder].pixel);
+	if (tray) {
+		XSetWindowBackground(dpy, tray, scheme[SchemeNorm][ColBg].pixel);
+		XClearWindow(dpy, tray);
+		for (t = icons; t; t = t->next)
+			XClearArea(dpy, t->win, 0, 0, 0, 0, True);
+	}
+	drawbars();
+}
+
 void
 propertynotify(XEvent *e)
 {
@@ -1450,6 +1504,8 @@ propertynotify(XEvent *e)
 
 	if ((ev->window == root) && (ev->atom == XA_WM_NAME))
 		updatestatus();
+	else if (ev->window == root && ev->atom == XInternAtom(dpy, "_DWM_PALETTE", False))
+		reloadpalette();
 	else if (ev->state == PropertyDelete)
 		return; /* ignore */
 	else if ((c = wintoclient(ev->window))) {

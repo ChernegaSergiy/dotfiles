@@ -119,7 +119,9 @@ The configuration also loads NVM and the system command-not-found handler when a
 
 ## Wallpaper
 
-At login, dwm-start randomly selects Summer Harbor or Alpine Observatory and displays it with feh. Harbor uses a periwinkle accent and Alpine uses a peach accent. The session applies matching colors to the dwm bar and borders, dmenu, st, and Dunst.
+At login, dwm-start picks a random theme and displays its wallpaper with feh. `dwm-wallpaper loop` then switches to another theme every 15 minutes (set `WALLPAPER_INTERVAL` in seconds to change this). Each switch recolors the dwm bar, borders and tray, Dunst, the password prompt, and open st terminals; new dmenu and st windows use the new colors. This requires `xprop`.
+
+Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper summer-harbor` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
 
 ## Contributing
 
