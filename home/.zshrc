@@ -109,7 +109,7 @@ source $ZSH/oh-my-zsh.sh
 # Example aliases
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
-source /home/serhii/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+source $HOME/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 
 # To customize prompt, run `p10k configure` or edit ~/.p10k.zsh.
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
@@ -123,20 +123,20 @@ export NVM_DIR="$HOME/.nvm"
 export PATH="/opt/cmake-3.30/bin:$PATH"
 
 # opencode
-export PATH=/home/serhii/.opencode/bin:$PATH
+export PATH=$HOME/.opencode/bin:$PATH
 
-# if [ -e /home/serhii/.nix-profile/etc/profile.d/nix.sh ]; then . /home/serhii/.nix-profile/etc/profile.d/nix.sh; fi # added by Nix installer
+# if [ -e $HOME/.nix-profile/etc/profile.d/nix.sh ]; then . $HOME/.nix-profile/etc/profile.d/nix.sh; fi # added by Nix installer
 
 # . "$HOME/.local/bin/env"
 
 # Added by Antigravity CLI installer
-export PATH="/home/serhii/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 
 # kilo
-export PATH=/home/serhii/.kilo/bin:$PATH
+export PATH=$HOME/.kilo/bin:$PATH
 
 # kimi-code
-export PATH="/home/serhii/.kimi-code/bin:$PATH"
+export PATH="$HOME/.kimi-code/bin:$PATH"
 
 # >>> grok installer >>>
 export PATH="$HOME/.grok/bin:$PATH"
@@ -145,6 +145,6 @@ autoload -Uz compinit && compinit -C
 # <<< grok installer <<<
 
 # Pi
-export PATH="/home/serhii/.local/share/pi-node/node-v22.23.1-linux-x64/bin:$PATH"
+export PATH="$HOME/.local/share/pi-node/node-v22.23.1-linux-x64/bin:$PATH"
 
 [[ -f ~/export-esp.sh ]] && source ~/export-esp.sh
