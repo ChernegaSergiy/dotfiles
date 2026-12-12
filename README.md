@@ -44,6 +44,6 @@ Please make sure to update tests as appropriate and adhere to the existing codin
 
 ## License
 
-The original files in this repository are licensed under the CSSM Unlimited License v2.0. See [LICENSE](LICENSE).
+The original files in this repository are licensed under the CSSM Unlimited License v2.0 (CSSM-ULv2). See [LICENSE](LICENSE).
 
 The suckless programs under `home/suckless/` keep their own licenses. See the `LICENSE` file in each program's directory.
