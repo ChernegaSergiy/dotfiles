@@ -1918,24 +1918,26 @@ tagmon(const Arg *arg)
 void
 tile(Monitor *m)
 {
-	int i, n, masters, rows, gap, mw, x, y, w, h;
+	int i, n, masters, rows, gap, mw, x, y, w, h, ww, wh;
 	Client *c;
 
 	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
 	if (!n)
 		return;
 
+	ww = m->ww - 2*outergap;
+	wh = m->wh - 2*outergap;
 	masters = MIN(n, m->nmaster);
 	gap = masters && masters < n ? innergap : 0;
-	mw = masters == n ? m->ww : masters ? (m->ww - gap) * m->mfact : 0;
+	mw = masters == n ? ww : masters ? (ww - gap) * m->mfact : 0;
 	for (i = y = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++) {
 		if (i == masters)
 			y = 0;
 		rows = (i < masters ? masters : n) - i;
 		x = i < masters ? 0 : mw + gap;
-		w = i < masters ? mw : m->ww - x;
-		h = (m->wh - y - innergap * (rows - 1)) / rows;
-		resize(c, m->wx + x, m->wy + y, MAX(1, w - 2*c->bw),
+		w = i < masters ? mw : ww - x;
+		h = (wh - y - innergap * (rows - 1)) / rows;
+		resize(c, m->wx + outergap + x, m->wy + outergap + y, MAX(1, w - 2*c->bw),
 		       MAX(1, h - 2*c->bw), 0);
 		y += HEIGHT(c) + innergap;
 	}
