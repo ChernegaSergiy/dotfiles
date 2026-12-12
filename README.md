@@ -34,7 +34,7 @@ sudo install -Dm644 system/etc/X11/xorg.conf.d/30-touchpad.conf /etc/X11/xorg.co
 
 ## Session components
 
-The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals, and cmd-polkit-agent. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
+The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals, and cmd-polkit-agent with the `dwm-askpass` prompt, which needs `jq`. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
 
 The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts use maim and xclip.
 

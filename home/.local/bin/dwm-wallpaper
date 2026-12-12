@@ -47,12 +47,6 @@ restart_dunst() {
     setsid -f dunst -conf "$conf" >/dev/null 2>&1
 }
 
-# the password prompt takes its colors from the agent's environment
-restart_polkit() {
-    pkill -f '^cmd-polkit-agent' || return 0
-    setsid -f cmd-polkit-agent -c "dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' -nf '$DWM_BG' -p 'Password:'" >/dev/null 2>&1
-}
-
 # recolor terminals that are already open (OSC 10, 11, 12)
 recolor_terminals() {
     for st in $(pgrep -x st); do
@@ -73,7 +67,6 @@ apply() {
     xprop -root -f _DWM_PALETTE 8u -set _DWM_PALETTE \
         "$DWM_BG $DWM_FG $DWM_BORDER $DWM_ACCENT $DWM_ON_ACCENT $DWM_ST_BG $DWM_ST_FG"
     restart_dunst
-    restart_polkit
     recolor_terminals
 }
 
