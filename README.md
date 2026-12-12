@@ -38,6 +38,72 @@ The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd 
 
 The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts use maim and xclip.
 
+## Keyboard and mouse shortcuts
+
+`Alt` is the dwm modifier key.
+
+### Session and applications
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+Shift+Enter` | Open a terminal (st) |
+| `Alt+P` | Open the launcher (dmenu) |
+| `Alt+Shift+C` | Close the focused window |
+| `Alt+Shift+X` | Lock the screen (slock) |
+| `Alt+Shift+Q` | Quit dwm |
+| `Super+Space` | Switch the keyboard layout (us/ua) |
+
+### Windows and layouts
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+J` / `Alt+K` | Focus the next / previous window |
+| `Alt+Enter` | Move the focused window to the master area |
+| `Alt+H` / `Alt+L` | Shrink / grow the master area |
+| `Alt+I` / `Alt+D` | Increase / decrease the number of master windows |
+| `Alt+T` / `Alt+F` / `Alt+M` | Tiled / floating / monocle layout |
+| `Alt+Space` | Switch to the previous layout |
+| `Alt+Shift+Space` | Toggle floating for the focused window |
+| `Alt+B` | Show or hide the bar |
+
+### Tags and monitors
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+1`...`Alt+9` | View a tag |
+| `Alt+Shift+1`...`9` | Move the focused window to a tag |
+| `Alt+Ctrl+1`...`9` | Add or remove a tag from the view |
+| `Alt+Ctrl+Shift+1`...`9` | Add or remove a tag on the focused window |
+| `Alt+Tab` | Return to the previous view |
+| `Alt+0` | View all tags |
+| `Alt+Shift+0` | Show the focused window on all tags |
+| `Alt+,` / `Alt+.` | Focus the previous / next monitor |
+| `Alt+Shift+,` / `Alt+Shift+.` | Move the focused window to the previous / next monitor |
+
+### Screenshots and media
+
+| Shortcut | Action |
+| --- | --- |
+| `Print` | Capture a selected area |
+| `Shift+Print` | Capture the whole screen |
+| Volume up / down / mute keys | Control the volume |
+| Brightness up / down keys | Control the screen brightness |
+| Play / next / previous keys | Control media playback |
+
+Screenshots are saved to `~/Pictures` and copied to the clipboard.
+
+### Mouse
+
+| Action | Result |
+| --- | --- |
+| `Alt` + left / right drag | Move / resize a window |
+| `Alt` + middle click on a window | Toggle floating |
+| Left / right click on a tag | View the tag / add or remove it from the view |
+| `Alt` + left / right click on a tag | Move the window to the tag / add or remove the tag |
+| Left / right click on the layout symbol | Previous layout / monocle layout |
+| Middle click on the window title | Move the window to the master area |
+| Middle click on the status text | Open a terminal |
+
 ## Shell
 
 The shell setup uses Zsh with Oh My Zsh, the Powerlevel10k theme, the bundled `git` plugin, and zsh-syntax-highlighting sourced from `~/zsh-syntax-highlighting/`. The shell and prompt settings are in `home/.zshrc` and `home/.p10k.zsh`. Install these components before copying the files, because the Oh My Zsh installer replaces an existing `~/.zshrc`:
