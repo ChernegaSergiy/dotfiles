@@ -30,6 +30,10 @@ The `dwm-live-wallpaper` script plays `summer-harbor.mp4` on X11 using GTK 3 and
 
 The repository includes the scene layers, rendering scripts, and source clip at `home/.local/share/backgrounds/harbor-scene/assets/harbor-source.mp4`. After restoring the files, run `python3 ~/.local/share/backgrounds/harbor-scene/render.py` to render the wallpaper again. The renderer requires NumPy, OpenCV, and FFmpeg.
 
+## Contributing
+
+Issues and pull requests are welcome. Keep each pull request focused on one change and describe how you tested it. Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages, for example `fix: Restore the wallpaper after login`.
+
 ## License
 
 The original files in this repository are licensed under the CSSM Unlimited License v2.0. See [LICENSE](LICENSE).
