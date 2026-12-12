@@ -122,29 +122,11 @@ export NVM_DIR="$HOME/.nvm"
 # Додавання нового шляху до бінарних файлів CMake (версія 3.30+)
 export PATH="/opt/cmake-3.30/bin:$PATH"
 
-# opencode
-export PATH=$HOME/.opencode/bin:$PATH
-
 # if [ -e $HOME/.nix-profile/etc/profile.d/nix.sh ]; then . $HOME/.nix-profile/etc/profile.d/nix.sh; fi # added by Nix installer
 
 # . "$HOME/.local/bin/env"
 
 # Added by Antigravity CLI installer
 export PATH="$HOME/.local/bin:$PATH"
-
-# kilo
-export PATH=$HOME/.kilo/bin:$PATH
-
-# kimi-code
-export PATH="$HOME/.kimi-code/bin:$PATH"
-
-# >>> grok installer >>>
-export PATH="$HOME/.grok/bin:$PATH"
-fpath=(~/.grok/completions/zsh $fpath)
-autoload -Uz compinit && compinit -C
-# <<< grok installer <<<
-
-# Pi
-export PATH="$HOME/.local/share/pi-node/node-v22.23.1-linux-x64/bin:$PATH"
 
 [[ -f ~/export-esp.sh ]] && source ~/export-esp.sh
