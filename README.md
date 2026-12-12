@@ -4,13 +4,11 @@ The `home/` directory mirrors the layout of your home directory. Each component 
 
 ## Screenshots
 
-![fastfetch in a floating st terminal](docs/screenshots/fastfetch.png)
-
-![Tiled terminals in dwm](docs/screenshots/desktop.png)
-
-![Static wallpaper and status bar](docs/screenshots/wallpaper.png)
-
-![dmenu and a Dunst notification](docs/screenshots/launcher.png)
+| Desktop | Wallpaper |
+| :---: | :---: |
+| ![Tiled terminals in dwm](docs/screenshots/desktop.png) | ![Static wallpaper and status bar](docs/screenshots/wallpaper.png) |
+| **Fastfetch** | **Launcher** |
+| ![fastfetch in a floating st terminal](docs/screenshots/fastfetch.png) | ![dmenu and a Dunst notification](docs/screenshots/launcher.png) |
 
 ## Restore the setup
 
