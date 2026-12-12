@@ -26,6 +26,12 @@ sudo make -C ~/suckless/slock install
 
 Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/` to register the session with your display manager. The entry launches `~/.local/bin/dwm-start` from the home directory of the user signing in. Check that the network interface and battery names in `slstatus/config.h` match your hardware.
 
+To enable natural scrolling and tap-to-click for touchpads in X11, run the following from the repository root and start a new X11 session:
+
+```sh
+sudo install -Dm644 system/etc/X11/xorg.conf.d/30-touchpad.conf /etc/X11/xorg.conf.d/30-touchpad.conf
+```
+
 ## Session components
 
 The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals, and cmd-polkit-agent. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
