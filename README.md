@@ -2,6 +2,16 @@
 
 The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray. The static and live wallpapers are in `home/.local/share/backgrounds/`.
 
+## Screenshots
+
+![fastfetch in a floating st terminal](docs/screenshots/fastfetch.png)
+
+![Tiled terminals in dwm](docs/screenshots/desktop.png)
+
+![Static wallpaper and status bar](docs/screenshots/wallpaper.png)
+
+![dmenu and a Dunst notification](docs/screenshots/launcher.png)
+
 ## Restore the setup
 
 For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, and the X11 development headers specified in each component’s `config.mk`.
