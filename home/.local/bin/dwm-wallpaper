@@ -1,16 +1,28 @@
 #!/bin/sh
-# Switch the wallpaper together with the matching palette.
-#   dwm-wallpaper [name]   apply a theme (random other one without a name)
-#   dwm-wallpaper loop     switch every WALLPAPER_INTERVAL seconds
-#   dwm-wallpaper pick     print a random theme name
-#   dwm-wallpaper dunst name
-# A theme is <name>.png plus <name>.theme in the backgrounds directory.
+#
+# dwm-wallpaper - switch the wallpaper together with the matching palette.
+#
+# Usage:
+#   dwm-wallpaper             apply a random theme other than the current one
+#   dwm-wallpaper NAME        apply the theme NAME
+#   dwm-wallpaper loop        apply a random theme periodically
+#   dwm-wallpaper pick        print a random theme name
+#   dwm-wallpaper dunst NAME  restart Dunst with the colors of NAME
+#
+# A theme is NAME.png plus NAME.theme in ~/.local/share/backgrounds.
+#
+# Environment:
+#   WALLPAPER_INTERVAL  seconds between switches in loop mode (default: 900)
+#
+# Requires: feh, xprop, dunst, pgrep, pkill, setsid, shuf
 
+# theme files, Dunst configuration and the name of the current theme
 backgrounds="$HOME/.local/share/backgrounds"
 dunst_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dunst"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 current="$cache/dwm-wallpaper"
 
+# Print a random complete theme, skipping the current one.
 pick() {
     skip=$(cat "$current" 2>/dev/null)
     for f in "$backgrounds"/*.theme; do
@@ -21,16 +33,20 @@ pick() {
     done | shuf -n 1
 }
 
+# Export the colors of theme $1 and remember it as current.
+# Fails if the image or the palette is missing.
 load() {
     [ -r "$backgrounds/$1.theme" ] && [ -r "$backgrounds/$1.png" ] || return 1
     set -a
+    # shellcheck source=/dev/null
     . "$backgrounds/$1.theme"
     set +a
     mkdir -p "$cache"
-    echo "$1" > "$current"
+    echo "$1" >"$current"
 }
 
-# (re)start dunst with the colors of the loaded theme
+# Restart Dunst with the loaded colors. The palette is appended to dunstrc,
+# so it works with Dunst versions that accept a single -conf.
 restart_dunst() {
     conf="$cache/dunst-theme.conf"
     {
@@ -42,27 +58,33 @@ restart_dunst() {
             "$DWM_BG" "$DUNST_FG" "$DUNST_FRAME"
         printf '[urgency_critical]\n    background = "%s"\n    foreground = "%s"\n' \
             "$DWM_BG" "$DUNST_CRITICAL_FG"
-    } > "$conf"
+    } >"$conf"
     pkill -x dunst && sleep 0.2
     setsid -f dunst -conf "$conf" >/dev/null 2>&1
 }
 
-# recolor terminals that are already open (OSC 10, 11, 12)
+# Recolor open st terminals: OSC 10, 11 and 12 set the foreground,
+# background and cursor colors.
 recolor_terminals() {
     for st in $(pgrep -x st); do
         for child in $(pgrep -P "$st"); do
             tty=$(readlink "/proc/$child/fd/0")
             case $tty in
-            /dev/pts/*)
-                printf '\033]10;%s\007\033]11;%s\007\033]12;%s\007' \
-                    "$DWM_ST_FG" "$DWM_ST_BG" "$DWM_ACCENT" > "$tty" ;;
+                /dev/pts/*)
+                    printf '\033]10;%s\007\033]11;%s\007\033]12;%s\007' \
+                        "$DWM_ST_FG" "$DWM_ST_BG" "$DWM_ACCENT" >"$tty"
+                    ;;
             esac
         done
     done
 }
 
+# Switch to theme $1. dwm watches _DWM_PALETTE and recolors itself.
 apply() {
-    load "$1" || { echo "dwm-wallpaper: no theme '$1'" >&2; return 1; }
+    load "$1" || {
+        echo "dwm-wallpaper: no theme '$1'" >&2
+        return 1
+    }
     feh --no-fehbg --bg-fill "$backgrounds/$1.png"
     xprop -root -f _DWM_PALETTE 8u -set _DWM_PALETTE \
         "$DWM_BG $DWM_FG $DWM_BORDER $DWM_ACCENT $DWM_ON_ACCENT $DWM_ST_BG $DWM_ST_FG"
@@ -70,6 +92,7 @@ apply() {
     recolor_terminals
 }
 
+# command line
 case ${1-} in
     pick) pick ;;
     dunst) load "$2" && restart_dunst ;;
@@ -77,9 +100,11 @@ case ${1-} in
         while sleep "${WALLPAPER_INTERVAL:-900}"; do
             n=$(pick)
             [ -n "$n" ] && apply "$n"
-        done ;;
+        done
+        ;;
     "")
         n=$(pick)
-        [ -n "$n" ] && apply "$n" ;;
+        [ -n "$n" ] && apply "$n"
+        ;;
     *) apply "$1" ;;
 esac

@@ -1,23 +1,53 @@
 #!/bin/sh
+#
+# dwm-start - start the dwm session.
+#
+# Run by the display manager through dwm.desktop. Picks a theme, starts the
+# background services and replaces itself with dwm.
+
+# user scripts and locally built programs come first
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+
+# theme: fall back to Summer Harbor if none can be picked
 backgrounds="$HOME/.local/share/backgrounds"
 wallpaper=$(dwm-wallpaper pick)
 wallpaper=${wallpaper:-summer-harbor}
 # export the palette for dwm, st and dmenu
 set -a
+# shellcheck source=/dev/null
 . "$backgrounds/$wallpaper.theme"
 set +a
 feh --no-fehbg --bg-fill "$backgrounds/$wallpaper.png"
+
+# compositor (optional)
 if command -v picom >/dev/null 2>&1; then
     picom --config "$HOME/.config/picom/picom.conf" &
 fi
+
+# us/ua keyboard layouts, switched with Super+Space
 setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
+
+# notifications in the theme colors
 dwm-wallpaper dunst "$wallpaper"
+
+# removable drives, with a tray icon
 udiskie --smart-tray &
+
+# graphical password prompt
 cmd-polkit-agent -s -c "$HOME/.local/bin/dwm-askpass" &
+
+# desktop portals (file chooser and the like)
 /usr/libexec/xdg-desktop-portal-gtk &
 /usr/libexec/xdg-desktop-portal &
+
+# lock the screen on suspend and screensaver events
 xss-lock -- slock &
+
+# status bar text
 slstatus &
+
+# rotate themes in the background
 dwm-wallpaper loop &
+
+# dwm with the system tray; the session ends when it exits
 exec "$HOME/.local/bin/dwm-tray"

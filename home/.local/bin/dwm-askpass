@@ -1,21 +1,30 @@
 #!/bin/sh
-# Password prompt for cmd-polkit-agent: it sends one JSON message per line
-# and expects a JSON answer. Needs jq.
+#
+# dwm-askpass - dmenu password prompt for cmd-polkit-agent.
+#
+# Usage: cmd-polkit-agent -s -c ~/.local/bin/dwm-askpass
+#
+# Reads one JSON message per line on stdin and answers each password request
+# on stdout with "authenticate" or "cancel".
+#
+# Requires: dmenu, jq
 
 # the current theme is read on every request, so the agent never needs a restart
 theme=$(cat "${XDG_CACHE_HOME:-$HOME/.cache}/dwm-wallpaper" 2>/dev/null)
 file="$HOME/.local/share/backgrounds/$theme.theme"
 if [ -r "$file" ]; then
     set -a
+    # shellcheck source=/dev/null
     . "$file"
     set +a
 fi
 
+# other messages, such as the authorization result, need no answer
 while IFS= read -r msg; do
     [ "$(printf '%s' "$msg" | jq -r .action)" = "request password" ] || continue
     # text in the background color keeps the typed password invisible
     if password=$(dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' \
-            -nf "${DWM_BG:-#192039}" -p 'Password:' </dev/null) && [ -n "$password" ]; then
+        -nf "${DWM_BG:-#192039}" -p 'Password:' </dev/null) && [ -n "$password" ]; then
         printf '%s' "$password" | jq -Rsc '{action: "authenticate", password: .}'
     else
         echo '{"action":"cancel"}'
