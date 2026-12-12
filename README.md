@@ -1,10 +1,10 @@
-# Сетап dwm для Fedora
+# dwm setup for Fedora
 
-У `home/` збережено файли відносно домашнього каталогу. У `home/suckless/` кожен компонент містить вихідний код і діючий `config.h`. Збірка dwm включає XEmbed-трей. Статична й жива версії шпалер лежать у `home/.local/share/backgrounds/`.
+The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray. The static and live wallpapers are in `home/.local/share/backgrounds/`.
 
-## Відновлення
+## Restore the setup
 
-У новому обліковому записі скопіюй вміст `home/` до домашнього каталогу зі збереженням прав на виконання. Для вже налаштованого облікового запису спершу порівняй відповідні файли. Збери програми з компілятором C, make та заголовками бібліотек X11, зазначеними у відповідних `config.mk`.
+For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, and the X11 development headers specified in each component’s `config.mk`.
 
 ```sh
 make -C ~/suckless/dwm
@@ -16,16 +16,16 @@ make -C ~/suckless/slock
 sudo make -C ~/suckless/slock install
 ```
 
-Файл `system/usr/share/xsessions/dwm.desktop` реєструє сесію в дисплейному менеджері. Встанови його до `/usr/share/xsessions/`. Для іншого імені користувача зміни абсолютний шлях у полі `Exec`. У `slstatus/config.h` звір назви мережевого інтерфейсу й батареї з новим пристроєм.
+Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/` to register the session with your display manager. If your username differs, update the absolute path in the `Exec` field. Check that the network interface and battery names in `slstatus/config.h` match your hardware.
 
-## Компоненти сесії
+## Session components
 
-Сесію запускає `~/.local/bin/dwm-start`. Вона використовує JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, портали XDG і cmd-polkit-agent. У вихідному сетапі cmd-polkit зібрано з ревізії `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [Вихідний код cmd-polkit](https://github.com/OmarCastro/cmd-polkit)
+The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals, and cmd-polkit-agent. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
 
-Для мультимедійних клавіш потрібні wpctl, brightnessctl, dunstify та playerctl. Для скриншотів використовуються maim і xclip.
+The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts use maim and xclip.
 
-## Шпалери
+## Wallpapers
 
-Готовий `summer-harbor.mp4` відтворює скрипт `dwm-live-wallpaper` через GTK 3 і GStreamer в X11. Він використовує системний Python із PyGObject та Cairo, плагін ximagesink і декодер MPEG-4. `summer-harbor.png` встановлюється як статичний фон.
+The `dwm-live-wallpaper` script plays `summer-harbor.mp4` on X11 using GTK 3 and GStreamer. It requires the system Python installation with PyGObject and Cairo, the ximagesink plugin, and an MPEG-4 decoder. The session uses `summer-harbor.png` as its static background.
 
-Для повторного рендеру збережено шари, скрипти сцени й вихідний кліп `~/Відео/IMG_0182.MP4`. Після відновлення файлів виконай `python3 ~/.local/share/backgrounds/harbor-scene/render.py`. Потрібні NumPy, OpenCV та FFmpeg.
+The repository includes the scene layers, rendering scripts, and source clip at `~/Відео/IMG_0182.MP4`. After restoring the files, run `python3 ~/.local/share/backgrounds/harbor-scene/render.py` to render the wallpaper again. The renderer requires NumPy, OpenCV, and FFmpeg.
