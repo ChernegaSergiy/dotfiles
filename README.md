@@ -16,7 +16,7 @@ make -C ~/suckless/slock
 sudo make -C ~/suckless/slock install
 ```
 
-Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/` to register the session with your display manager. If your username differs, update the absolute path in the `Exec` field. Check that the network interface and battery names in `slstatus/config.h` match your hardware.
+Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/` to register the session with your display manager. The entry launches `~/.local/bin/dwm-start` from the home directory of the user signing in. Check that the network interface and battery names in `slstatus/config.h` match your hardware.
 
 ## Session components
 

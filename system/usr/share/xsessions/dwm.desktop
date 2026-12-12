@@ -1,7 +1,6 @@
 [Desktop Entry]
-Encoding=UTF-8
 Name=dwm
 Comment=Dynamic window manager
-Exec=/home/serhii/.local/bin/dwm-start
+Exec=/bin/sh -c "exec ~/.local/bin/dwm-start"
 Icon=dwm
-Type=XSession
+Type=Application
