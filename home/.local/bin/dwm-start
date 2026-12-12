@@ -24,17 +24,8 @@ if command -v picom >/dev/null 2>&1; then
 fi
 setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
 if [ "$wallpaper" = alpine-observatory ]; then
-    (
-        conf=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/dwm-dunst.XXXXXX") || exec dunst
-        trap 'rm -f "$conf"' EXIT
-        if sed -e "s/#192039/$DWM_BG/g" -e "s/#9badff/$DWM_ACCENT/g" \
-               -e "s/#4c4355/$DWM_BORDER/g" -e "s/#d8d5df/$DWM_FG/g" \
-               -e "s/#e4e0e9/$DWM_FG/g" "${XDG_CONFIG_HOME:-$HOME/.config}/dunst/dunstrc" > "$conf"; then
-            dunst -conf "$conf"
-        else
-            dunst
-        fi
-    ) &
+    dunst_config="${XDG_CONFIG_HOME:-$HOME/.config}/dunst"
+    dunst -conf "$dunst_config/dunstrc" -conf "$dunst_config/alpine.conf" &
 else
     dunst &
 fi
