@@ -2382,6 +2382,17 @@ main(int argc, char *argv[])
 	if (!(dpy = XOpenDisplay(NULL)))
 		die("dwm: cannot open display");
 	checkotherwm();
+	if (getenv("DWM_BG"))
+		colors[SchemeNorm][ColBg] = getenv("DWM_BG");
+	if (getenv("DWM_FG"))
+		colors[SchemeNorm][ColFg] = getenv("DWM_FG");
+	if (getenv("DWM_BORDER"))
+		colors[SchemeNorm][ColBorder] = getenv("DWM_BORDER");
+	if (getenv("DWM_ACCENT"))
+		colors[SchemeSel][ColBg] = colors[SchemeSel][ColBorder] = getenv("DWM_ACCENT");
+	if (getenv("DWM_ON_ACCENT"))
+		colors[SchemeSel][ColFg] = getenv("DWM_ON_ACCENT");
+
 	setup();
 #ifdef __OpenBSD__
 	if (pledge("stdio rpath proc exec", NULL) == -1)

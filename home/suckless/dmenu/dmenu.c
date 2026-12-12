@@ -733,6 +733,15 @@ main(int argc, char *argv[])
 	XWindowAttributes wa;
 	int i, fast = 0;
 
+	if (getenv("DWM_BG"))
+		colors[SchemeNorm][1] = getenv("DWM_BG");
+	if (getenv("DWM_FG"))
+		colors[SchemeNorm][0] = getenv("DWM_FG");
+	if (getenv("DWM_ACCENT"))
+		colors[SchemeSel][1] = getenv("DWM_ACCENT");
+	if (getenv("DWM_ON_ACCENT"))
+		colors[SchemeSel][0] = getenv("DWM_ON_ACCENT");
+
 	for (i = 1; i < argc; i++)
 		/* these options take no arguments */
 		if (!strcmp(argv[i], "-v")) {      /* prints version information */

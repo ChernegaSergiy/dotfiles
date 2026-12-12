@@ -2046,6 +2046,13 @@ usage(void)
 int
 main(int argc, char *argv[])
 {
+	if (getenv("DWM_ST_BG"))
+		colorname[defaultbg] = colorname[defaultrcs] = getenv("DWM_ST_BG");
+	if (getenv("DWM_ST_FG"))
+		colorname[defaultfg] = getenv("DWM_ST_FG");
+	if (getenv("DWM_ACCENT"))
+		colorname[defaultcs] = getenv("DWM_ACCENT");
+
 	xw.l = xw.t = 0;
 	xw.isfixed = False;
 	xsetcursor(cursorshape);

@@ -1,13 +1,45 @@
 #!/bin/sh
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
-feh --no-fehbg --bg-fill "$HOME/.local/share/backgrounds/summer-harbor.png"
+backgrounds="$HOME/.local/share/backgrounds"
+wallpaper=$(printf '%s\n' summer-harbor alpine-observatory | shuf -n 1)
+if [ ! -r "$backgrounds/$wallpaper.png" ]; then
+    if [ -r "$backgrounds/summer-harbor.png" ]; then
+        wallpaper=summer-harbor
+    else
+        wallpaper=alpine-observatory
+    fi
+fi
+if [ "$wallpaper" = alpine-observatory ]; then
+    export DWM_BG='#272638' DWM_FG='#eee6df' DWM_BORDER='#5c5669'
+    export DWM_ST_BG='#222333' DWM_ST_FG='#eee6df'
+    export DWM_ACCENT='#ffc19e' DWM_ON_ACCENT='#302531'
+else
+    export DWM_BG='#192039' DWM_FG='#d8d5df' DWM_BORDER='#393444'
+    export DWM_ST_BG='#151b30' DWM_ST_FG='#e4e0e9'
+    export DWM_ACCENT='#9badff' DWM_ON_ACCENT='#11182e'
+fi
+feh --no-fehbg --bg-fill "$backgrounds/$wallpaper.png"
 if command -v picom >/dev/null 2>&1; then
     picom --config "$HOME/.config/picom/picom.conf" &
 fi
 setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
-dunst &
+if [ "$wallpaper" = alpine-observatory ]; then
+    (
+        conf=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/dwm-dunst.XXXXXX") || exec dunst
+        trap 'rm -f "$conf"' EXIT
+        if sed -e "s/#192039/$DWM_BG/g" -e "s/#9badff/$DWM_ACCENT/g" \
+               -e "s/#4c4355/$DWM_BORDER/g" -e "s/#d8d5df/$DWM_FG/g" \
+               -e "s/#e4e0e9/$DWM_FG/g" "${XDG_CONFIG_HOME:-$HOME/.config}/dunst/dunstrc" > "$conf"; then
+            dunst -conf "$conf"
+        else
+            dunst
+        fi
+    ) &
+else
+    dunst &
+fi
 udiskie --smart-tray &
-cmd-polkit-agent -c "dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' -nb '#192039' -nf '#192039' -sb '#9badff' -sf '#11182e' -p 'Password:'" &
+cmd-polkit-agent -c "dmenu -fn 'JetBrainsMono Nerd Font Mono:size=10' -p 'Password:'" &
 /usr/libexec/xdg-desktop-portal-gtk &
 /usr/libexec/xdg-desktop-portal &
 xss-lock -- slock &
