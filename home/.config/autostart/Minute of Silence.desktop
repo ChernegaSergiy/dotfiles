@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=Minute of Silence
-Comment=Minute of Silencestartup script
-Exec=/usr/bin/MinuteOfSilence --hidden
-StartupNotify=false
-Terminal=false
