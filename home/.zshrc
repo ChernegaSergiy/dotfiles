@@ -119,9 +119,6 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 [[ -r /etc/zsh_command_not_found ]] && . /etc/zsh_command_not_found
 
-# Додавання нового шляху до бінарних файлів CMake (версія 3.30+)
-export PATH="/opt/cmake-3.30/bin:$PATH"
-
 export PATH="$HOME/.local/bin:$PATH"
 
 [[ -f ~/export-esp.sh ]] && source ~/export-esp.sh
