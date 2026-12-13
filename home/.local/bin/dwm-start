@@ -6,7 +6,7 @@
 # background services and replaces itself with dwm.
 
 # user scripts and locally built programs come first
-export PATH="$HOME/.local/bin:/usr/local/bin:$PATH:/var/lib/flatpak/exports/bin:$HOME/.local/share/flatpak/exports/bin:/var/lib/snapd/snap/bin"
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH:/var/lib/flatpak/exports/bin:$HOME/.local/share/flatpak/exports/bin"
 
 # theme: fall back to Summer Harbor if none can be picked
 backgrounds="$HOME/.local/share/backgrounds"
