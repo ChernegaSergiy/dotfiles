@@ -875,12 +875,11 @@ static int
 authenticate_and_start(const Session *sess, const char *custom)
 {
 	char req[4096], resp[4096], rtype[64], mtype[64], msg[256], desc[256];
-	char pass[256], prompt[160];
+	char pass[256];
 	size_t pos;
 	int fd, used_initial = 0;
 
-	snprintf(prompt, sizeof prompt, "Password (%s):", cur_user);
-	if (run_dmenu(prompt, NULL, 0, 1, pass, sizeof pass) != 0)
+	if (run_dmenu("password:", NULL, 0, 1, pass, sizeof pass) != 0)
 		return 0; /* cancelled back to menu */
 
 	if (preview_mode) {
@@ -949,7 +948,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 		pos = 0;
 		if (strcmp(mtype, "secret") == 0) {
 			if (used_initial) {
-				if (run_dmenu(msg[0] ? msg : prompt, NULL, 0, 1, pass, sizeof pass) != 0) {
+				if (run_dmenu(msg[0] ? msg : "password:", NULL, 0, 1, pass, sizeof pass) != 0) {
 					greetd_cancel(fd);
 					close(fd);
 					explicit_bzero(pass, sizeof pass);
@@ -1029,7 +1028,7 @@ pick_user(void)
 	items[0] = '\0';
 	for (i = 0; i < nusers; i++)
 		pos += (size_t)snprintf(items + pos, sizeof items - pos, "%s\n", users[i]);
-	if (run_dmenu("User:", items, nusers > 8 ? 8 : nusers, 0, sel, sizeof sel) == 0 && sel[0]) {
+	if (run_dmenu("user:", items, 0, 0, sel, sizeof sel) == 0 && sel[0]) {
 		snprintf(cur_user, sizeof cur_user, "%s", sel);
 		status_msg[0] = '\0';
 		set_bar_msg("");
@@ -1048,7 +1047,7 @@ pick_theme(void)
 	items[0] = '\0';
 	for (i = 0; i < nthemes; i++)
 		pos += (size_t)snprintf(items + pos, sizeof items - pos, "%s\n", themes[i].name);
-	if (run_dmenu("Theme:", items, nthemes > 8 ? 8 : nthemes, 0, sel, sizeof sel) == 0 && sel[0]) {
+	if (run_dmenu("theme:", items, 0, 0, sel, sizeof sel) == 0 && sel[0]) {
 		for (i = 0; i < nthemes; i++) {
 			if (strcmp(themes[i].name, sel) == 0) {
 				apply_theme(&themes[i]);
@@ -1061,13 +1060,10 @@ pick_theme(void)
 static const Session *
 find_session_by_label(const char *sel)
 {
-	char label[160];
 	int i;
 
 	for (i = 0; i < nsessions; i++) {
-		snprintf(label, sizeof label, "[%s] %s",
-			sessions[i].type == SESS_X11 ? "X11" : "Wayland", sessions[i].name);
-		if (strcmp(label, sel) == 0)
+		if (strcmp(sessions[i].name, sel) == 0)
 			return &sessions[i];
 	}
 	return NULL;
@@ -1077,32 +1073,23 @@ static int
 build_main_menu(char *items, size_t cap)
 {
 	size_t pos = 0;
-	int i, lines = 0;
+	int i;
 
 	items[0] = '\0';
 	for (i = 0; i < nsessions; i++) {
-		if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0) {
-			pos += (size_t)snprintf(items + pos, cap - pos, "[%s] %s\n",
-				sessions[i].type == SESS_X11 ? "X11" : "Wayland", sessions[i].name);
-			lines++;
-		}
+		if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0)
+			pos += (size_t)snprintf(items + pos, cap - pos, "%s\n", sessions[i].name);
 	}
 	for (i = 0; i < nsessions; i++) {
 		if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0)
 			continue;
-		pos += (size_t)snprintf(items + pos, cap - pos, "[%s] %s\n",
-			sessions[i].type == SESS_X11 ? "X11" : "Wayland", sessions[i].name);
-		lines++;
+		pos += (size_t)snprintf(items + pos, cap - pos, "%s\n", sessions[i].name);
 	}
-	pos += (size_t)snprintf(items + pos, cap - pos, "Custom command...\n");
-	pos += (size_t)snprintf(items + pos, cap - pos, "User: %s\n", cur_user);
-	if (nthemes > 0) {
-		pos += (size_t)snprintf(items + pos, cap - pos, "Theme: %s\n", cur_theme.name);
-		lines++;
-	}
-	pos += (size_t)snprintf(items + pos, cap - pos, "Reboot\nPoweroff\n");
-	lines += 4;
-	return lines > 8 ? 8 : lines;
+	pos += (size_t)snprintf(items + pos, cap - pos, "cmd\nuser\n");
+	if (nthemes > 0)
+		pos += (size_t)snprintf(items + pos, cap - pos, "theme\n");
+	snprintf(items + pos, cap - pos, "reboot\npoweroff\n");
+	return 0;
 }
 
 int
@@ -1161,7 +1148,7 @@ main(int argc, char **argv)
 		if (status_msg[0])
 			copy_trunc(prompt, sizeof prompt, status_msg);
 		else
-			snprintf(prompt, sizeof prompt, "Login (%s):", cur_user);
+			snprintf(prompt, sizeof prompt, "%s:", cur_user);
 
 		if (run_dmenu(prompt, items, lines, 0, sel, sizeof sel) != 0) {
 			if (preview_mode)
@@ -1174,7 +1161,7 @@ main(int argc, char **argv)
 		status_msg[0] = '\0';
 		set_bar_msg("");
 
-		if (strcmp(sel, "Reboot") == 0) {
+		if (strcmp(sel, "reboot") == 0) {
 			if (preview_mode) {
 				printf("[preview] systemctl reboot\n");
 				break;
@@ -1184,7 +1171,7 @@ main(int argc, char **argv)
 				char *rb[] = { "systemctl", "reboot", NULL };
 				run_wait(rb);
 			}
-		} else if (strcmp(sel, "Poweroff") == 0) {
+		} else if (strcmp(sel, "poweroff") == 0) {
 			if (preview_mode) {
 				printf("[preview] systemctl poweroff\n");
 				break;
@@ -1194,12 +1181,12 @@ main(int argc, char **argv)
 				char *po[] = { "systemctl", "poweroff", NULL };
 				run_wait(po);
 			}
-		} else if (strncmp(sel, "User: ", 6) == 0) {
+		} else if (strcmp(sel, "user") == 0) {
 			pick_user();
-		} else if (strncmp(sel, "Theme: ", 7) == 0) {
+		} else if (strcmp(sel, "theme") == 0) {
 			pick_theme();
-		} else if (strcmp(sel, "Custom command...") == 0) {
-			if (run_dmenu("Command:", NULL, 0, 0, custom_cmd, sizeof custom_cmd) == 0 &&
+		} else if (strcmp(sel, "cmd") == 0) {
+			if (run_dmenu("cmd:", NULL, 0, 0, custom_cmd, sizeof custom_cmd) == 0 &&
 			    custom_cmd[0]) {
 				Session cs;
 				memset(&cs, 0, sizeof cs);
