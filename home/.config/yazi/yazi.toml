@@ -1,6 +1,6 @@
 [opener]
 photo = [{ run = "feh --scale-down -- %s", desc = "feh", for = "linux", orphan = true }]
-pdf = [{ run = "papers -- %s", desc = "Papers", for = "linux", orphan = true }]
+pdf = [{ run = "zathura -- %s", desc = "Zathura", for = "linux", orphan = true }]
 
 [open]
 prepend_rules = [
