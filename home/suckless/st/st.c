@@ -19,6 +19,7 @@
 
 #include "st.h"
 #include "win.h"
+#include "sixel.h"
 
 #if   defined(__linux)
  #include <pty.h>
@@ -55,6 +56,9 @@ enum term_mode {
 	MODE_ECHO        = 1 << 4,
 	MODE_PRINT       = 1 << 5,
 	MODE_UTF8        = 1 << 6,
+	MODE_SIXEL        = 1 << 7,
+	MODE_SIXEL_CUR_RT = 1 << 8,
+	MODE_SIXEL_SDM    = 1 << 9,
 };
 
 enum cursor_movement {
@@ -86,6 +90,7 @@ enum escape_state {
 	ESC_STR_END    = 16, /* a final string was encountered */
 	ESC_TEST       = 32, /* Enter in test mode */
 	ESC_UTF8       = 64,
+	ESC_DCS        = 128,
 };
 
 typedef struct {
@@ -141,6 +146,8 @@ typedef struct {
 	int icharset; /* selected charset for sequence */
 	int *tabs;
 	Rune lastc;   /* last printed char outside of sequence, 0 if control */
+	ImageList *images;     /* sixel images */
+	ImageList *images_alt; /* sixel images for alternate screen */
 } Term;
 
 /* CSI Escape sequence structs */
@@ -176,6 +183,7 @@ static void csiparse(void);
 static void csireset(void);
 static void osc_color_response(int, int, int);
 static int eschandle(uchar);
+static void dcshandle(void);
 static void strdump(void);
 static void strhandle(void);
 static void strparse(void);
@@ -208,6 +216,8 @@ static void tswapscreen(void);
 static void tsetmode(int, int, const int *, int);
 static int twrite(const char *, int, int);
 static void tfulldirt(void);
+static void tdeleteimages(void);
+static inline void tsetsixelattr(Line, int, int);
 static void tcontrolcode(uchar );
 static void tdectest(char );
 static void tdefutf8(char);
@@ -241,6 +251,7 @@ static STREscape strescseq;
 static int iofd = 1;
 static int cmdfd;
 static pid_t pid;
+static sixel_state_t sixel_st;
 
 static const uchar utfbyte[UTF_SIZ + 1] = {0x80,    0, 0xC0, 0xE0, 0xF0};
 static const uchar utfmask[UTF_SIZ + 1] = {0xC0, 0x80, 0xE0, 0xF0, 0xF8};
@@ -1017,6 +1028,82 @@ tsetdirtattr(int attr)
 	}
 }
 
+ImageList *
+timages(void)
+{
+	return term.images;
+}
+
+ImageList *
+timagesalt(void)
+{
+	return term.images_alt;
+}
+
+int
+tcol(void)
+{
+	return term.col;
+}
+
+int
+trow(void)
+{
+	return term.row;
+}
+
+Line
+tline(int y)
+{
+	return TLINE(y);
+}
+
+void
+delete_image(ImageList *im)
+{
+	if (im->prev)
+		im->prev->next = im->next;
+	else
+		term.images = im->next;
+	if (im->next)
+		im->next->prev = im->prev;
+	xfreeimage(im->pixmap, im->clipmask);
+	free(im->pixels);
+	free(im);
+}
+
+void
+tdeleteimages(void)
+{
+	ImageList *im, *next;
+
+	for (im = term.images; im; im = next) {
+		next = im->next;
+		delete_image(im);
+	}
+}
+
+void
+scroll_images(int n)
+{
+	ImageList *im, *next;
+	int top = IS_SET(MODE_ALTSCREEN) ? 0 : TSCREEN.off - (HISTSIZE - term.row);
+
+	for (im = term.images; im; im = next) {
+		next = im->next;
+		im->y += n;
+		if (im->y < top)
+			delete_image(im);
+	}
+}
+
+void
+tsetsixelattr(Line line, int x1, int x2)
+{
+	for (; x1 <= x2; x1++)
+		line[x1].mode |= ATTR_SIXEL;
+}
+
 void
 tfulldirt(void)
 {
@@ -1039,6 +1126,11 @@ treset(void)
 {
 	int i, j;
 	Glyph g = (Glyph){ .fg = defaultfg, .bg = defaultbg};
+
+	tdeleteimages();
+	tswapscreen();
+	tdeleteimages();
+	tswapscreen();
 
 	memset(term.tabs, 0, term.col * sizeof(*term.tabs));
 	for (i = tabspaces; i < term.col; i += tabspaces)
@@ -1093,6 +1185,10 @@ int tisaltscr(void)
 void
 tswapscreen(void)
 {
+	ImageList *im = term.images;
+
+	term.images = term.images_alt;
+	term.images_alt = im;
 	term.mode ^= MODE_ALTSCREEN;
 	tfulldirt();
 }
@@ -1109,6 +1205,7 @@ kscrollup(const Arg *a)
 	if (n > TSCREEN.size - term.row - TSCREEN.off) n = TSCREEN.size - term.row - TSCREEN.off;
 	while (!TLINE(-n)) --n;
 	TSCREEN.off += n;
+	scroll_images(n);
 	selscroll(0, n);
 	tfulldirt();
 }
@@ -1125,6 +1222,7 @@ kscrolldown(const Arg *a)
 	if (n < 0) n = (-n) * term.row;
 	if (n > TSCREEN.off) n = TSCREEN.off;
 	TSCREEN.off -= n;
+	scroll_images(-n);
 	selscroll(0, -n);
 	tfulldirt();
 }
@@ -1160,6 +1258,20 @@ tscrolldown(int orig, int n)
 	tclearregion(0, orig, term.linelen-1, orig+n-1);
 	/* Redraw portion of the screen that has scrolled */
 	tsetdirt(orig+n-1, term.bot);
+	{
+		int scr = IS_SET(MODE_ALTSCREEN) ? 0 : TSCREEN.off;
+		int itop = orig + scr, ibot = term.bot + scr;
+		ImageList *im, *next;
+
+		for (im = term.images; im; im = next) {
+			next = im->next;
+			if (im->y >= itop && im->y <= ibot) {
+				im->y += n;
+				if (im->y > ibot)
+					delete_image(im);
+			}
+		}
+	}
 	selscroll(orig, n);
 }
 
@@ -1194,6 +1306,31 @@ tscrollup(int orig, int n)
 	tclearregion(0, term.bot-n+1, term.linelen-1, term.bot);
 	/* Redraw portion of the screen that has scrolled */
 	tsetdirt(orig, term.bot-n+1);
+	{
+		int scr = IS_SET(MODE_ALTSCREEN) ? 0 : TSCREEN.off;
+		int itop = orig + scr, ibot = term.bot + scr;
+		ImageList *im, *next;
+
+		if (IS_SET(MODE_ALTSCREEN) || orig != 0) {
+			for (im = term.images; im; im = next) {
+				next = im->next;
+				if (im->y >= itop && im->y <= ibot) {
+					im->y -= n;
+					if (im->y < itop)
+						delete_image(im);
+				}
+			}
+		} else {
+			for (im = term.images; im; im = next) {
+				next = im->next;
+				if (im->y <= ibot) {
+					im->y -= n;
+					if (im->y < scr - (HISTSIZE - term.row))
+						delete_image(im);
+				}
+			}
+		}
+	}
 	selscroll(orig, -n);
 }
 
@@ -1656,6 +1793,7 @@ tsetmode(int priv, int set, const int *args, int narg)
 				if (alt) {
 					tclearregion(0, 0, term.col-1,
 							term.row-1);
+					tdeleteimages();
 				}
 				if (set ^ alt) /* set is always 1 or 0 */
 					tswapscreen();
@@ -1677,6 +1815,12 @@ tsetmode(int priv, int set, const int *args, int narg)
 			case 1015: /* urxvt mangled mouse mode; incompatible
 				      and can be mistaken for other control
 				      codes. */
+				break;
+			case 80: /* DECSDM -- Sixel Display Mode */
+				MODBIT(term.mode, set, MODE_SIXEL_SDM);
+				break;
+			case 8452: /* sixel scrolling leaves cursor to right of graphic */
+				MODBIT(term.mode, set, MODE_SIXEL_CUR_RT);
 				break;
 			default:
 				fprintf(stderr,
@@ -1714,7 +1858,9 @@ void
 csihandle(void)
 {
 	char buf[40];
-	int len;
+	char buffer[64];
+	int len, n, pi, pa;
+	ImageList *im, *next;
 
 	switch (csiescseq.mode[0]) {
 	default:
@@ -1825,6 +1971,22 @@ csihandle(void)
 			break;
 		case 2: /* all */
 			tclearregion(0, 0, term.col-1, term.row-1);
+			for (im = term.images; im; im = next) {
+				next = im->next;
+				if (im->y >= 0)
+					delete_image(im);
+			}
+			break;
+		case 3: /* scrollback */
+			for (im = term.images; im; im = next) {
+				next = im->next;
+				if (im->y < 0)
+					delete_image(im);
+			}
+			break;
+		case 6: /* sixels */
+			tdeleteimages();
+			tfulldirt();
 			break;
 		default:
 			goto unknown;
@@ -1844,8 +2006,30 @@ csihandle(void)
 			break;
 		}
 		break;
-	case 'S': /* SU -- Scroll <n> line up */
-		if (csiescseq.priv) break;
+	case 'S': /* SU -- Scroll <n> line up ; XTSMGRAPHICS */
+		if (csiescseq.priv) {
+			if (csiescseq.narg > 1) {
+				/* XTSMGRAPHICS */
+				pi = csiescseq.arg[0];
+				pa = csiescseq.arg[1];
+				if (pi == 1 && (pa == 1 || pa == 2 || pa == 4)) {
+					/* number of sixel color registers */
+					n = snprintf(buffer, sizeof buffer, "\033[?1;0;%dS", DECSIXEL_PALETTE_MAX);
+					ttywrite(buffer, n, 1);
+					break;
+				} else if (pi == 2 && (pa == 1 || pa == 2 || pa == 4)) {
+					/* sixel graphics geometry (in pixels) */
+					n = snprintf(buffer, sizeof buffer, "\033[?2;0;%d;%dS",
+					             MIN(term.col * xcellw(), DECSIXEL_WIDTH_MAX),
+					             MIN(term.row * xcellh(), DECSIXEL_HEIGHT_MAX));
+					ttywrite(buffer, n, 1);
+					break;
+				}
+				n = snprintf(buffer, sizeof buffer, "\033[?%d;3;0S", pi); /* failure */
+				ttywrite(buffer, n, 1);
+			}
+			break;
+		}
 		DEFAULT(csiescseq.arg[0], 1);
 		tscrollup(term.top, csiescseq.arg[0]);
 		break;
@@ -1901,6 +2085,23 @@ csihandle(void)
 			goto unknown;
 		}
 		break;
+	case '$': /* DECRQM -- DEC Request Mode (private) */
+		if (csiescseq.mode[1] == 'p' && csiescseq.priv) {
+			switch (csiescseq.arg[0]) {
+			case 80: /* Sixel Display Mode */
+				ttywrite(IS_SET(MODE_SIXEL_SDM) ? "\033[?80;1$y"
+				                                : "\033[?80;2$y", 9, 0);
+				break;
+			case 8452: /* Sixel scrolling leaves cursor to right of graphic */
+				ttywrite(IS_SET(MODE_SIXEL_CUR_RT) ? "\033[?8452;1$y"
+				                                   : "\033[?8452;2$y", 11, 0);
+				break;
+			default:
+				goto unknown;
+			}
+			break;
+		}
+		goto unknown;
 	case 'r': /* DECSTBM -- Set Scrolling Region */
 		if (csiescseq.priv) {
 			goto unknown;
@@ -1913,6 +2114,27 @@ csihandle(void)
 		break;
 	case 's': /* DECSC -- Save cursor position (ANSI.SYS) */
 		tcursor(CURSOR_SAVE);
+		break;
+	case 't': /* XTWINOPS */
+		switch (csiescseq.arg[0]) {
+		case 14: /* text area size in pixels */
+			if (csiescseq.narg > 1)
+				goto unknown;
+			n = snprintf(buffer, sizeof buffer, "\033[4;%d;%dt",
+			             term.row * xcellh(), term.col * xcellw());
+			ttywrite(buffer, n, 1);
+			break;
+		case 16: /* character cell size in pixels */
+			n = snprintf(buffer, sizeof buffer, "\033[6;%d;%dt", xcellh(), xcellw());
+			ttywrite(buffer, n, 1);
+			break;
+		case 18: /* size of the text area in characters */
+			n = snprintf(buffer, sizeof buffer, "\033[8;%d;%dt", term.row, term.col);
+			ttywrite(buffer, n, 1);
+			break;
+		default:
+			goto unknown;
+		}
 		break;
 	case 'u': /* DECRC -- Restore cursor position (ANSI.SYS) */
 		if (csiescseq.priv) {
@@ -1999,6 +2221,11 @@ strhandle(void)
 		{ defaultbg, "background" },
 		{ defaultcs, "cursor" }
 	};
+	ImageList *im, *newimages, *next, *tail = NULL;
+	int i, x1, y1, x2, y2, y, numimages;
+	int cx, cy;
+	Line line;
+	int scr = IS_SET(MODE_ALTSCREEN) ? 0 : TSCREEN.off;
 
 	term.esc &= ~(ESC_STR_END|ESC_STR);
 	strparse();
@@ -2094,6 +2321,91 @@ strhandle(void)
 		xsettitle(strescseq.args[0]);
 		return;
 	case 'P': /* DCS -- Device Control String */
+		if (IS_SET(MODE_SIXEL)) {
+			term.mode &= ~MODE_SIXEL;
+			if (!sixel_st.image.data) {
+				sixel_parser_deinit(&sixel_st);
+				return;
+			}
+			cx = IS_SET(MODE_SIXEL_SDM) ? 0 : term.c.x;
+			cy = IS_SET(MODE_SIXEL_SDM) ? 0 : term.c.y;
+			if ((numimages = sixel_parser_finalize(&sixel_st, &newimages,
+					cx, cy + scr, xcellw(), xcellh())) <= 0) {
+				sixel_parser_deinit(&sixel_st);
+				perror("sixel_parser_finalize() failed");
+				return;
+			}
+			sixel_parser_deinit(&sixel_st);
+			x1 = newimages->x;
+			y1 = newimages->y;
+			x2 = x1 + newimages->cols;
+			y2 = y1 + numimages;
+			if (term.images) {
+				char transparent[numimages];
+				for (i = 0, im = newimages; im; im = im->next, i++) {
+					transparent[i] = im->transparent;
+				}
+				for (im = term.images; im; im = next) {
+					next = im->next;
+					if (im->y >= y1 && im->y < y2) {
+						y = im->y - scr;
+						if (y >= 0 && y < term.row && term.dirty[y]) {
+							line = TLINE(y);
+							j = MIN(im->x + im->cols, term.col);
+							for (i = im->x; i < j; i++) {
+								if (line[i].mode & ATTR_SIXEL)
+									break;
+							}
+							if (i == j) {
+								delete_image(im);
+								continue;
+							}
+						}
+						if (im->x >= x1 && im->x + im->cols <= x2 && !transparent[im->y - y1]) {
+							delete_image(im);
+							continue;
+						}
+					}
+					tail = im;
+				}
+			}
+			if (tail) {
+				tail->next = newimages;
+				newimages->prev = tail;
+			} else {
+				term.images = newimages;
+			}
+			x2 = MIN(x2, term.col) - 1;
+			if (IS_SET(MODE_SIXEL_SDM)) {
+				for (i = 0, im = newimages; im; im = next, i++) {
+					next = im->next;
+					if (i >= term.row) {
+						delete_image(im);
+						continue;
+					}
+					im->y = i + scr;
+					tsetsixelattr(TLINE(i), x1, x2);
+					term.dirty[MIN(im->y, term.row-1)] = 1;
+				}
+			} else {
+				for (i = 0, im = newimages; im; im = next, i++) {
+					next = im->next;
+					scr = IS_SET(MODE_ALTSCREEN) ? 0 : TSCREEN.off;
+					im->y = term.c.y + scr;
+					tsetsixelattr(TLINE(term.c.y), x1, x2);
+					term.dirty[MIN(im->y, term.row-1)] = 1;
+					if (i < numimages-1) {
+						im->next = NULL;
+						if (term.bot > term.top)
+							tnewline(0);
+						im->next = next;
+					}
+				}
+				if (IS_SET(MODE_SIXEL_CUR_RT))
+					term.c.x = MIN(term.c.x + newimages->cols, term.col-1);
+			}
+		}
+		return;
 	case '_': /* APC -- Application Program Command */
 	case '^': /* PM -- Privacy Message */
 		return;
@@ -2287,9 +2599,11 @@ tdectest(char c)
 void
 tstrsequence(uchar c)
 {
+	strreset();
 	switch (c) {
 	case 0x90:   /* DCS -- Device Control String */
 		c = 'P';
+		term.esc |= ESC_DCS;
 		break;
 	case 0x9f:   /* APC -- Application Program Command */
 		c = '_';
@@ -2301,7 +2615,6 @@ tstrsequence(uchar c)
 		c = ']';
 		break;
 	}
-	strreset();
 	strescseq.type = c;
 	term.esc |= ESC_STR;
 }
@@ -2403,6 +2716,33 @@ tcontrolcode(uchar ascii)
 	term.esc &= ~(ESC_STR_END|ESC_STR);
 }
 
+void
+dcshandle(void)
+{
+	int bgcolor, transparent;
+	unsigned char r, g, b, a = 255;
+
+	switch (csiescseq.mode[0]) {
+	case 'q': /* DECSIXEL */
+		transparent = (csiescseq.narg >= 2 && csiescseq.arg[1] == 1);
+		if (IS_TRUECOL(term.c.attr.bg)) {
+			r = term.c.attr.bg >> 16 & 255;
+			g = term.c.attr.bg >> 8 & 255;
+			b = term.c.attr.bg >> 0 & 255;
+		} else {
+			if (xgetcolor(term.c.attr.bg, &r, &g, &b))
+				r = g = b = 0;
+		}
+		bgcolor = a << 24 | r << 16 | g << 8 | b;
+		if (sixel_parser_init(&sixel_st, transparent, (255 << 24), bgcolor, 1, xcellw(), xcellh()) != 0)
+			perror("sixel_parser_init() failed");
+		term.mode |= MODE_SIXEL;
+		break;
+	default:
+		break;
+	}
+}
+
 /*
  * returns 1 when the sequence is finished and it hasn't to read
  * more characters for this sequence, otherwise 0
@@ -2421,6 +2761,8 @@ eschandle(uchar ascii)
 		term.esc |= ESC_UTF8;
 		return 0;
 	case 'P': /* DCS -- Device Control String */
+		term.esc |= ESC_DCS;
+		/* FALLTHROUGH */
 	case '_': /* APC -- Application Program Command */
 	case '^': /* PM -- Privacy Message */
 	case ']': /* OSC -- Operating System Command */
@@ -2522,10 +2864,13 @@ tputc(Rune u)
 	if (term.esc & ESC_STR) {
 		if (u == '\a' || u == 030 || u == 032 || u == 033 ||
 		   ISCONTROLC1(u)) {
-			term.esc &= ~(ESC_START|ESC_STR);
+			term.esc &= ~(ESC_START|ESC_STR|ESC_DCS);
 			term.esc |= ESC_STR_END;
 			goto check_control_code;
 		}
+
+		if (term.esc & ESC_DCS)
+			goto check_control_code;
 
 		if (strescseq.len+len >= strescseq.siz) {
 			/*
@@ -2578,6 +2923,18 @@ check_control_code:
 				term.esc = 0;
 				csiparse();
 				csihandle();
+			}
+			return;
+		} else if (term.esc & ESC_DCS) {
+			if (csiescseq.len >= sizeof(csiescseq.buf) - 1)
+				return;
+			csiescseq.buf[csiescseq.len++] = u;
+			if (BETWEEN(u, 0x40, 0x7E)
+					|| csiescseq.len >=
+					sizeof(csiescseq.buf)-1) {
+				term.esc &= ~ESC_DCS;
+				csiparse();
+				dcshandle();
 			}
 			return;
 		} else if (term.esc & ESC_UTF8) {
@@ -2650,12 +3007,16 @@ twrite(const char *buf, int buflen, int show_ctrl)
 	int n;
 
 	if (TSCREEN.off) {
+		scroll_images(-TSCREEN.off);
 		TSCREEN.off = 0;
 		tfulldirt();
 	}
 
 	for (n = 0; n < buflen; n += charsize) {
-		if (IS_SET(MODE_UTF8)) {
+		if (IS_SET(MODE_SIXEL) && sixel_st.state != PS_ESC) {
+			charsize = sixel_parser_parse(&sixel_st, (const unsigned char *)buf + n, buflen - n);
+			continue;
+		} else if (IS_SET(MODE_UTF8)) {
 			/* process a complete utf8 char */
 			charsize = utf8decode(buf + n, &u, buflen - n);
 			if (charsize == 0)
@@ -2707,6 +3068,9 @@ tresize(int col, int row)
 	int mincol = MIN(col, term.col);
 	int linelen = MAX(col, term.linelen);
 	int *bp;
+	ImageList *im, *next;
+	Line line;
+	int x2;
 
 	if (col < 1 || row < 1 || row > HISTSIZE) {
 		fprintf(stderr,
@@ -2716,7 +3080,19 @@ tresize(int col, int row)
 
 	/* Shift buffer to keep the cursor where we expect it */
 	if (row <= term.c.y) {
-		term.screen[0].cur = (term.screen[0].cur - row + term.c.y + 1) % term.screen[0].size;
+		int shift = term.c.y - row + 1;
+		int alt = IS_SET(MODE_ALTSCREEN);
+		if (alt)
+			tswapscreen();
+		for (im = term.images; im; im = next) {
+			next = im->next;
+			im->y -= shift;
+			if (im->y - term.screen[0].off < -(HISTSIZE - row))
+				delete_image(im);
+		}
+		if (alt)
+			tswapscreen();
+		term.screen[0].cur = (term.screen[0].cur + shift) % term.screen[0].size;
 	}
 
 	/* Resize and clear line buffers as needed */
@@ -2778,6 +3154,34 @@ tresize(int col, int row)
 	/* make use of the LIMIT in tmoveto */
 	tmoveto(term.c.x, term.c.y);
 	tfulldirt();
+
+	/* expand images into new text cells */
+	for (i = 0; i < 2; i++) {
+		for (im = term.images; im; im = next) {
+			next = im->next;
+			if (IS_SET(MODE_ALTSCREEN)) {
+				if (im->y < 0 || im->y >= term.row) {
+					delete_image(im);
+					continue;
+				}
+			} else {
+				if (im->y - TSCREEN.off < -(HISTSIZE - term.row) ||
+				    im->y - TSCREEN.off >= term.row) {
+					delete_image(im);
+					continue;
+				}
+			}
+			line = TLINE(im->y);
+			if (!line) {
+				delete_image(im);
+				continue;
+			}
+			x2 = MIN(im->x + im->cols, col) - 1;
+			if (mincol < col && x2 >= mincol && im->x < col)
+				tsetsixelattr(line, MAX(im->x, mincol), x2);
+		}
+		tswapscreen();
+	}
 }
 
 void

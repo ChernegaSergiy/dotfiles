@@ -39,3 +39,6 @@ void xsetpointermotion(int);
 void xsetsel(char *);
 int xstartdraw(void);
 void xximspot(int, int);
+int xcellw(void);
+int xcellh(void);
+void xfreeimage(void *, void *);

@@ -34,6 +34,7 @@ enum glyph_attribute {
 	ATTR_WRAP       = 1 << 8,
 	ATTR_WIDE       = 1 << 9,
 	ATTR_WDUMMY     = 1 << 10,
+	ATTR_SIXEL      = 1 << 11,
 	ATTR_BOLD_FAINT = ATTR_BOLD | ATTR_FAINT,
 };
 
@@ -70,6 +71,21 @@ typedef struct {
 
 typedef Glyph *Line;
 
+typedef struct _ImageList {
+	struct _ImageList *next, *prev;
+	unsigned char *pixels;
+	void *pixmap;
+	void *clipmask;
+	int width;
+	int height;
+	int x;
+	int y;
+	int cols;
+	int cw;
+	int ch;
+	int transparent;
+} ImageList;
+
 typedef union {
 	int i;
 	uint ui;
@@ -89,6 +105,11 @@ void toggleprinter(const Arg *);
 
 int tattrset(int);
 int tisaltscr(void);
+ImageList *timages(void);
+ImageList *timagesalt(void);
+int tcol(void);
+int trow(void);
+Line tline(int);
 void tnew(int, int);
 void tresize(int, int);
 void tsetdirtattr(int);
