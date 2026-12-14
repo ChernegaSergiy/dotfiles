@@ -37,8 +37,11 @@ udiskie --smart-tray &
 cmd-polkit-agent -s -c "$HOME/.local/bin/dwm-askpass" &
 
 # desktop portals (file chooser and the like)
-/usr/libexec/xdg-desktop-portal-gtk &
-/usr/libexec/xdg-desktop-portal &
+for portal in xdg-desktop-portal-gtk xdg-desktop-portal; do
+    for dir in /usr/libexec /usr/lib; do
+        [ -x "$dir/$portal" ] && { "$dir/$portal" & break; }
+    done
+done
 
 # lock the screen on suspend and screensaver events
 xss-lock -- slock &
