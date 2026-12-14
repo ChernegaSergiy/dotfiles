@@ -123,7 +123,7 @@ The configuration also loads NVM and the system command-not-found handler when a
 
 Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
 
-`yazi.toml` opens images with `feh` and PDFs with `papers`. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
+`yazi.toml` opens images with `feh` and PDFs with `papers`. `home/.local/share/applications/yazi.desktop` launches `st -e yazi %f` for opening directories (`xdg-mime default yazi.desktop inode/directory`). Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
 
 ## Wallpaper
 
