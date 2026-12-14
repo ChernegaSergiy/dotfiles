@@ -46,8 +46,8 @@ xss-lock -- slock &
 # status bar text
 slstatus &
 
-# rotate themes in the background
-dwm-wallpaper loop &
+# rotate themes in the background (uncomment to enable)
+# dwm-wallpaper loop &
 
 # dwm with the system tray; the session ends when it exits
 exec "$HOME/.local/bin/dwm-tray"

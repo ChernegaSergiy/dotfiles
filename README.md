@@ -127,7 +127,7 @@ Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init
 
 ## Wallpaper
 
-At login, dwm-start picks a random theme and displays its wallpaper with feh. `dwm-wallpaper loop` then switches to another theme every 15 minutes (set `WALLPAPER_INTERVAL` in seconds to change this). Each switch recolors the dwm bar, borders and tray, Dunst, the password prompt, and open st terminals; new dmenu and st windows use the new colors. This requires `xprop`.
+At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar, borders and tray, Dunst, the password prompt, and open st terminals; new dmenu and st windows use the new colors. This requires `xprop`.
 
 Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper summer-harbor` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
 
