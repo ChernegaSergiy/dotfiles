@@ -1,4 +1,0 @@
-setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
-dunst &
-udiskie &
-slstatus &
