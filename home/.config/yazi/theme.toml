@@ -3,7 +3,7 @@ sep_inner = { open = "", close = "" }
 sep_outer = { open = "", close = "" }
 
 [indicator]
-padding = { open = " ", close = " " }
+padding = { open = "█", close = "█" }
 
 [status]
 sep_left  = { open = "", close = "" }
