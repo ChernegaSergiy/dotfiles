@@ -1,5 +1,0 @@
-[mgr]
-prepend_keymap = [
-	{ on = "<C-n>", run = "shell --orphan -- dwm-drag -- %s", desc = "Drag and drop selected files" },
-	{ on = "<C-y>", run = "shell -- dwm-drag --copy -- %s", desc = "Copy selected files to clipboard" },
-]
