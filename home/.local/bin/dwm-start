@@ -29,7 +29,6 @@ setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
 
 # notifications in the theme colors
 dwm-wallpaper dunst "$wallpaper"
-dwm-wallpaper zathura "$wallpaper"
 
 # removable drives, with a tray icon
 udiskie --smart-tray &
