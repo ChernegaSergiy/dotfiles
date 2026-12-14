@@ -3,6 +3,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <locale.h>
+#include <poll.h>
 #include <pwd.h>
 #include <signal.h>
 #include <stdint.h>
@@ -14,7 +16,17 @@
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#include <X11/XKBlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/Xft/Xft.h>
+#include <X11/keysym.h>
+
+#include "drw.h"
+#include "util.h"
 
 #define BACKGROUNDS_SYS "/usr/local/share/dwm-greeter/backgrounds"
 #define STATE_SYS       "/var/lib/greetd/dwm-greeter-state"
@@ -67,15 +79,74 @@ static Theme cur_theme = {
 	.st_fg = "#e4e0e9",
 };
 
+#define MAX_MENU_ITEMS     64
+#define MAX_VISIBLE_LINES  8
+#define TEXTW(X)           (drw_fontset_getwidth(drw, (X)) + lrpad)
+
+typedef enum { MODE_MAIN, MODE_PASSWORD, MODE_USER, MODE_THEME, MODE_CUSTOM_CMD } Mode;
+typedef enum {
+	ACT_SESSION,
+	ACT_CUSTOM_CMD,
+	ACT_USER,
+	ACT_THEME,
+	ACT_REBOOT,
+	ACT_POWEROFF,
+	ACT_PICK_USER,
+	ACT_PICK_THEME
+} Action;
+
+typedef struct {
+	char label[192];
+	Action act;
+	int index;
+} MenuItem;
+
+enum {
+	SchemeNorm,
+	SchemeSel,
+	SchemePrompt,
+	SchemeBox,
+	SchemeBorder,
+	SchemeErrBar,
+	SchemeLast
+};
+
 static char cur_user[64];
 static char last_session_id[128];
 static char last_theme_name[128];
 static char custom_cmd[512];
+static char input_buf[512];
+static char pass_buf[256];
 static char status_msg[256];
+static int status_is_err = 0;
+
+static Mode mode = MODE_MAIN;
+static const Session *pending_sess = NULL;
+static int pending_is_custom = 0;
+
+static MenuItem all_items[MAX_MENU_ITEMS];
+static int nall_items = 0;
+static MenuItem vis_items[MAX_MENU_ITEMS];
+static int nvis_items = 0;
+static int sel_idx = 0;
+static int scroll_off = 0;
 
 static int preview_mode = 0;
 static const char *backgrounds_override = NULL;
-static pid_t bar_pid = -1;
+
+static Display *dpy = NULL;
+static int screen;
+static Window root, bar_win, menu_win;
+static Drw *drw = NULL;
+static Clr *scheme[SchemeLast];
+static int sw, sh, bh, lrpad, last_menu_h = -1;
+static int xkb_event_base = -1;
+static XIM xim = NULL;
+static XIC xic = NULL;
+
+static void refresh_schemes(void);
+static void draw_bar(void);
+static void draw_menu(void);
 
 static void
 copy_trunc(char *dst, size_t cap, const char *src)
@@ -98,26 +169,6 @@ strip_newline(char *s)
 
 	while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r'))
 		s[--n] = '\0';
-}
-
-static const char *
-pick_bin(const char *first, const char *second, const char *fallback)
-{
-	if (first && access(first, X_OK) == 0)
-		return first;
-	if (second && access(second, X_OK) == 0)
-		return second;
-	return fallback;
-}
-
-static void
-stop_children(void)
-{
-	if (bar_pid > 0) {
-		kill(bar_pid, SIGTERM);
-		waitpid(bar_pid, NULL, 0);
-		bar_pid = -1;
-	}
 }
 
 static pid_t
@@ -153,39 +204,6 @@ run_wait(char *const argv[])
 	if (waitpid(pid, &status, 0) < 0)
 		return -1;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
-static void
-set_bar_msg(const char *msg)
-{
-	if (preview_mode || !getenv("DISPLAY"))
-		return;
-	if (msg && msg[0]) {
-		char *argv[] = {
-			"xprop", "-root", "-f", "_DWM_GREETER_MSG", "8u",
-			"-set", "_DWM_GREETER_MSG", (char *)msg, NULL
-		};
-		run_wait(argv);
-	} else {
-		char *argv[] = { "xprop", "-root", "-remove", "_DWM_GREETER_MSG", NULL };
-		run_wait(argv);
-	}
-}
-
-static void
-start_bar(void)
-{
-	const char *bar_bin = pick_bin("/usr/local/bin/dwm-greeter-bar",
-		"./dwm-greeter-bar", "dwm-greeter-bar");
-	char *argv[] = { (char *)bar_bin, NULL };
-
-	if (!getenv("DISPLAY"))
-		return;
-	if (bar_pid > 0) {
-		kill(bar_pid, SIGTERM);
-		waitpid(bar_pid, NULL, 0);
-	}
-	bar_pid = spawn_bg(argv);
 }
 
 static int
@@ -293,134 +311,367 @@ scan_themes(const char *dir)
 static void
 apply_theme(const Theme *t)
 {
-	char pal[128];
-
 	cur_theme = *t;
-	setenv("DWM_BG", cur_theme.bg, 1);
-	setenv("DWM_FG", cur_theme.fg, 1);
-	setenv("DWM_BORDER", cur_theme.border, 1);
-	setenv("DWM_ACCENT", cur_theme.accent, 1);
-	setenv("DWM_ON_ACCENT", cur_theme.on_accent, 1);
-	setenv("DWM_ST_BG", cur_theme.st_bg, 1);
-	setenv("DWM_ST_FG", cur_theme.st_fg, 1);
+	copy_trunc(last_theme_name, sizeof last_theme_name, cur_theme.name);
 
-	if (preview_mode) {
-		start_bar();
-		return;
-	}
-
-	if (cur_theme.png[0]) {
+	if (!preview_mode && cur_theme.png[0]) {
 		char *feh_argv[] = { "feh", "--no-fehbg", "--bg-fill", cur_theme.png, NULL };
 		run_wait(feh_argv);
 	}
-	snprintf(pal, sizeof pal, "%s %s %s %s %s %s %s",
-		cur_theme.bg, cur_theme.fg, cur_theme.border, cur_theme.accent,
-		cur_theme.on_accent, cur_theme.st_bg, cur_theme.st_fg);
-	if (getenv("DISPLAY")) {
-		char *xprop_argv[] = {
-			"xprop", "-root", "-f", "_DWM_PALETTE", "8u",
-			"-set", "_DWM_PALETTE", pal, NULL
-		};
-		run_wait(xprop_argv);
+	if (drw) {
+		refresh_schemes();
+		draw_bar();
+		draw_menu();
 	}
 }
 
-static int
-run_dmenu(const char *prompt, const char *items, int lines, int password_mode,
-          char *out, size_t cap)
+static void
+utf8_pop(char *s)
 {
-	const char *dmenu_bin = pick_bin("/usr/local/bin/dmenu", "/usr/bin/dmenu", "dmenu");
-	char lbuf[16];
-	const char *argv[20];
-	int i = 0, in_pipe[2], out_pipe[2], status = 0;
-	pid_t pid;
-	ssize_t n;
-	size_t total = 0;
+	size_t n = strlen(s);
 
-	out[0] = '\0';
-	argv[i++] = dmenu_bin;
-	argv[i++] = "-b";
-	argv[i++] = "-fn";
-	argv[i++] = FONT_SPEC;
-	argv[i++] = "-nb";
-	argv[i++] = cur_theme.bg;
-	argv[i++] = "-nf";
-	argv[i++] = password_mode ? cur_theme.bg : cur_theme.fg;
-	argv[i++] = "-sb";
-	argv[i++] = cur_theme.accent;
-	argv[i++] = "-sf";
-	argv[i++] = cur_theme.on_accent;
-	if (lines > 0) {
-		snprintf(lbuf, sizeof lbuf, "%d", lines);
-		argv[i++] = "-l";
-		argv[i++] = lbuf;
-	}
-	if (prompt && prompt[0]) {
-		argv[i++] = "-p";
-		argv[i++] = prompt;
-	}
-	argv[i] = NULL;
+	if (n == 0)
+		return;
+	n--;
+	while (n > 0 && ((unsigned char)s[n] & 0xc0) == 0x80)
+		n--;
+	s[n] = '\0';
+}
 
-	if (pipe(in_pipe) != 0)
-		return -1;
-	if (pipe(out_pipe) != 0) {
-		close(in_pipe[0]);
-		close(in_pipe[1]);
-		return -1;
-	}
+static const char *
+visible_tail(const char *s, int max_w)
+{
+	const char *p = s;
 
-	pid = fork();
-	if (pid < 0) {
-		close(in_pipe[0]);
-		close(in_pipe[1]);
-		close(out_pipe[0]);
-		close(out_pipe[1]);
-		return -1;
+	if (!s || max_w <= 0)
+		return "";
+	while (*p && (int)drw_fontset_getwidth(drw, p) > max_w) {
+		p++;
+		while (*p && ((unsigned char)*p & 0xc0) == 0x80)
+			p++;
 	}
-	if (pid == 0) {
-		dup2(in_pipe[0], STDIN_FILENO);
-		dup2(out_pipe[1], STDOUT_FILENO);
-		close(in_pipe[0]);
-		close(in_pipe[1]);
-		close(out_pipe[0]);
-		close(out_pipe[1]);
-		execvp(argv[0], (char *const *)argv);
-		_exit(127);
+	return p;
+}
+
+static int
+read_battery(char *out, size_t cap)
+{
+	FILE *f;
+	int pct = -1;
+	char st[32] = "";
+	const char *icon;
+
+	f = fopen("/sys/class/power_supply/BAT0/capacity", "r");
+	if (!f)
+		return 0;
+	if (fscanf(f, "%d", &pct) != 1) {
+		fclose(f);
+		return 0;
+	}
+	fclose(f);
+
+	f = fopen("/sys/class/power_supply/BAT0/status", "r");
+	if (f) {
+		if (fgets(st, sizeof st, f))
+			strip_newline(st);
+		fclose(f);
 	}
 
-	close(in_pipe[0]);
-	close(out_pipe[1]);
+	if (strcmp(st, "Charging") == 0)
+		icon = "\xef\x83\xa7";
+	else if (pct >= 75)
+		icon = "\xef\x89\x80";
+	else if (pct >= 50)
+		icon = "\xef\x89\x81";
+	else if (pct >= 25)
+		icon = "\xef\x89\x82";
+	else if (pct >= 10)
+		icon = "\xef\x89\x83";
+	else
+		icon = "\xef\x89\x84";
 
-	if (items && items[0]) {
-		size_t rem = strlen(items);
-		const char *p = items;
-		while (rem > 0) {
-			ssize_t w = write(in_pipe[1], p, rem);
-			if (w <= 0)
-				break;
-			p += w;
-			rem -= (size_t)w;
+	snprintf(out, cap, "%s %d%%", icon, pct);
+	return 1;
+}
+
+static void
+read_layout(char *out, size_t cap)
+{
+	XkbStateRec state;
+
+	memset(&state, 0, sizeof state);
+	if (XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && state.group == 1)
+		snprintf(out, cap, "\xef\x84\x9c ua");
+	else
+		snprintf(out, cap, "\xef\x84\x9c us");
+}
+
+static void
+refresh_schemes(void)
+{
+	const char *norm[]   = { cur_theme.fg,        cur_theme.bg,     cur_theme.border };
+	const char *sel[]    = { cur_theme.on_accent, cur_theme.accent, cur_theme.accent };
+	const char *prompt[] = { cur_theme.accent,    cur_theme.st_bg,  cur_theme.border };
+	const char *box[]    = { cur_theme.st_fg,     cur_theme.st_bg,  cur_theme.border };
+	const char *border[] = { cur_theme.border,    cur_theme.bg,     cur_theme.border };
+	const char *errbar[] = { "#f38ba8",           cur_theme.st_bg,  cur_theme.border };
+	const char **cols[SchemeLast] = { norm, sel, prompt, box, border, errbar };
+	int i;
+
+	for (i = 0; i < SchemeLast; i++) {
+		if (scheme[i])
+			drw_scm_free(drw, scheme[i], 3);
+		scheme[i] = drw_scm_create(drw, cols[i], 3);
+	}
+	if (bar_win)
+		XSetWindowBackground(dpy, bar_win, scheme[SchemeNorm][ColBg].pixel);
+	if (menu_win)
+		XSetWindowBackground(dpy, menu_win, scheme[SchemeNorm][ColBg].pixel);
+}
+
+static void
+draw_bar(void)
+{
+	char host[64] = "localhost";
+	char host_s[80], bat_s[32] = "", kbd_s[32], date_s[64];
+	time_t now;
+	struct tm *tm;
+	int lw, rx, w;
+
+	if (!drw || !bar_win)
+		return;
+
+	gethostname(host, sizeof host);
+	host[sizeof host - 1] = '\0';
+
+	drw_setscheme(drw, scheme[SchemeNorm]);
+	drw_rect(drw, 0, 0, (unsigned int)sw, (unsigned int)bh, 1, 1);
+
+	snprintf(host_s, sizeof host_s, "\xef\x80\xa3 %.60s", host);
+	lw = (int)TEXTW(host_s);
+	drw_setscheme(drw, scheme[SchemeSel]);
+	drw_text(drw, 0, 0, (unsigned int)lw, (unsigned int)bh, (unsigned int)(lrpad / 2), host_s, 0);
+
+	now = time(NULL);
+	tm = localtime(&now);
+	if (tm)
+		strftime(date_s, sizeof date_s, "\xef\x80\x97 %d.%m  %H:%M", tm);
+	else
+		copy_trunc(date_s, sizeof date_s, "\xef\x80\x97 --.--  --:--");
+	read_layout(kbd_s, sizeof kbd_s);
+	read_battery(bat_s, sizeof bat_s);
+
+	rx = sw;
+	drw_setscheme(drw, scheme[SchemeNorm]);
+	w = (int)TEXTW(date_s);
+	if (rx - w >= lw) {
+		rx -= w;
+		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), date_s, 0);
+	}
+	w = (int)TEXTW(kbd_s);
+	if (rx - w >= lw) {
+		rx -= w;
+		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), kbd_s, 0);
+	}
+	if (bat_s[0]) {
+		w = (int)TEXTW(bat_s);
+		if (rx - w >= lw) {
+			rx -= w;
+			drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), bat_s, 0);
 		}
 	}
-	close(in_pipe[1]);
 
-	while (total + 1 < cap) {
-		n = read(out_pipe[0], out + total, cap - 1 - total);
-		if (n <= 0)
-			break;
-		total += (size_t)n;
-	}
-	close(out_pipe[0]);
-	out[total] = '\0';
-	strip_newline(out);
+	drw_map(drw, bar_win, 0, 0, (unsigned int)sw, (unsigned int)bh);
+}
 
-	if (waitpid(pid, &status, 0) < 0)
-		return -1;
-	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-		explicit_bzero(out, cap);
-		return -1;
+static const char *
+cistrstr(const char *s, const char *sub)
+{
+	size_t len;
+
+	if (!sub || !*sub)
+		return s;
+	len = strlen(sub);
+	for (; *s; s++) {
+		if (strncasecmp(s, sub, len) == 0)
+			return s;
 	}
-	return 0;
+	return NULL;
+}
+
+static void
+add_item(const char *label, Action act, int index)
+{
+	if (nall_items >= MAX_MENU_ITEMS)
+		return;
+	copy_trunc(all_items[nall_items].label, sizeof all_items[nall_items].label, label);
+	all_items[nall_items].act = act;
+	all_items[nall_items].index = index;
+	nall_items++;
+}
+
+static void
+clamp_scroll(void)
+{
+	if (nvis_items <= 0) {
+		sel_idx = 0;
+		scroll_off = 0;
+		return;
+	}
+	if (sel_idx < 0)
+		sel_idx = 0;
+	if (sel_idx >= nvis_items)
+		sel_idx = nvis_items - 1;
+	if (sel_idx < scroll_off)
+		scroll_off = sel_idx;
+	else if (sel_idx >= scroll_off + MAX_VISIBLE_LINES)
+		scroll_off = sel_idx - MAX_VISIBLE_LINES + 1;
+}
+
+static void
+filter_items(void)
+{
+	int i;
+
+	nvis_items = 0;
+	for (i = 0; i < nall_items; i++) {
+		if (!input_buf[0] || cistrstr(all_items[i].label, input_buf) != NULL)
+			vis_items[nvis_items++] = all_items[i];
+	}
+	sel_idx = 0;
+	scroll_off = 0;
+	clamp_scroll();
+}
+
+static void
+build_items(void)
+{
+	char line[192];
+	int i;
+
+	nall_items = 0;
+	if (mode == MODE_MAIN) {
+		for (i = 0; i < nsessions; i++) {
+			if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0) {
+				snprintf(line, sizeof line, "[%s] %.160s",
+					sessions[i].type == SESS_X11 ? "X11" : "Wayland", sessions[i].name);
+				add_item(line, ACT_SESSION, i);
+			}
+		}
+		for (i = 0; i < nsessions; i++) {
+			if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0)
+				continue;
+			snprintf(line, sizeof line, "[%s] %.160s",
+				sessions[i].type == SESS_X11 ? "X11" : "Wayland", sessions[i].name);
+			add_item(line, ACT_SESSION, i);
+		}
+		add_item("Custom command...", ACT_CUSTOM_CMD, 0);
+		snprintf(line, sizeof line, "User: %.63s", cur_user);
+		add_item(line, ACT_USER, 0);
+		if (nthemes > 0) {
+			snprintf(line, sizeof line, "Theme: %.127s", cur_theme.name);
+			add_item(line, ACT_THEME, 0);
+		}
+		add_item("Reboot", ACT_REBOOT, 0);
+		add_item("Poweroff", ACT_POWEROFF, 0);
+	} else if (mode == MODE_USER) {
+		for (i = 0; i < nusers; i++)
+			add_item(users[i], ACT_PICK_USER, i);
+	} else if (mode == MODE_THEME) {
+		for (i = 0; i < nthemes; i++)
+			add_item(themes[i].name, ACT_PICK_THEME, i);
+	}
+	filter_items();
+}
+
+static void
+draw_menu(void)
+{
+	char prompt[96];
+	int nvis, menu_h, pw, sw_msg = 0, avail_w, i;
+
+	if (!drw || !menu_win)
+		return;
+
+	nvis = (mode == MODE_PASSWORD || mode == MODE_CUSTOM_CMD)
+		? 0
+		: MIN(nvis_items, MAX_VISIBLE_LINES);
+	menu_h = 1 + bh + (nvis > 0 ? 1 + nvis * bh : 0);
+
+	if (menu_h != last_menu_h) {
+		XMoveResizeWindow(dpy, menu_win, 0, sh - menu_h, (unsigned int)sw, (unsigned int)menu_h);
+		last_menu_h = menu_h;
+	}
+
+	drw_setscheme(drw, scheme[SchemeBorder]);
+	drw_rect(drw, 0, 0, (unsigned int)sw, 1, 1, 0);
+
+	drw_setscheme(drw, scheme[SchemeBox]);
+	drw_rect(drw, 0, 1, (unsigned int)sw, (unsigned int)bh, 1, 1);
+
+	if (mode == MODE_PASSWORD)
+		copy_trunc(prompt, sizeof prompt, "password:");
+	else if (mode == MODE_USER)
+		copy_trunc(prompt, sizeof prompt, "user:");
+	else if (mode == MODE_THEME)
+		copy_trunc(prompt, sizeof prompt, "theme:");
+	else if (mode == MODE_CUSTOM_CMD)
+		copy_trunc(prompt, sizeof prompt, "cmd:");
+	else
+		snprintf(prompt, sizeof prompt, "%.63s:", cur_user);
+
+	pw = (int)TEXTW(prompt);
+	if (pw > sw / 2)
+		pw = sw / 2;
+	drw_setscheme(drw, scheme[SchemePrompt]);
+	drw_text(drw, 0, 1, (unsigned int)pw, (unsigned int)bh, (unsigned int)(lrpad / 2), prompt, 0);
+
+	if (status_msg[0]) {
+		sw_msg = (int)TEXTW(status_msg);
+		if (sw_msg > sw - pw - 20)
+			sw_msg = sw - pw - 20;
+		if (sw_msg > 0) {
+			drw_setscheme(drw, scheme[status_is_err ? SchemeErrBar : SchemePrompt]);
+			drw_text(drw, sw - sw_msg, 1, (unsigned int)sw_msg, (unsigned int)bh,
+				(unsigned int)(lrpad / 2), status_msg, 0);
+		} else {
+			sw_msg = 0;
+		}
+	}
+
+	avail_w = (sw - sw_msg) - pw - 8;
+	if (mode == MODE_PASSWORD) {
+		if (avail_w > 4) {
+			drw_setscheme(drw, scheme[SchemePrompt]);
+			drw_rect(drw, pw + 4, 5, 2, (unsigned int)(bh - 8), 1, 0);
+		}
+	} else if (avail_w > 0) {
+		const char *vis = visible_tail(input_buf, avail_w);
+		int cx;
+		if (vis[0]) {
+			drw_setscheme(drw, scheme[SchemeBox]);
+			drw_text(drw, pw, 1, (unsigned int)(avail_w + 8), (unsigned int)bh, 4, vis, 0);
+		}
+		cx = pw + 4 + (int)drw_fontset_getwidth(drw, vis) + 1;
+		if (cx < sw - sw_msg - 4) {
+			drw_setscheme(drw, scheme[SchemePrompt]);
+			drw_rect(drw, cx, 5, 2, (unsigned int)(bh - 8), 1, 0);
+		}
+	}
+
+	if (nvis > 0) {
+		drw_setscheme(drw, scheme[SchemeBorder]);
+		drw_rect(drw, 0, 1 + bh, (unsigned int)sw, 1, 1, 0);
+		for (i = 0; i < nvis; i++) {
+			int idx = scroll_off + i;
+			int iy = 1 + bh + 1 + i * bh;
+			drw_setscheme(drw, scheme[idx == sel_idx ? SchemeSel : SchemeNorm]);
+			drw_text(drw, 0, iy, (unsigned int)sw, (unsigned int)bh,
+				(unsigned int)(lrpad / 2), vis_items[idx].label, 0);
+		}
+	}
+
+	drw_map(drw, menu_win, 0, 0, (unsigned int)sw, (unsigned int)menu_h);
 }
 
 static void
@@ -872,15 +1123,14 @@ build_start_payload(const Session *sess, const char *custom, char *out, size_t c
 }
 
 static int
-authenticate_and_start(const Session *sess, const char *custom)
+authenticate_and_start(const Session *sess, const char *custom, const char *initial_pass)
 {
 	char req[4096], resp[4096], rtype[64], mtype[64], msg[256], desc[256];
 	char pass[256];
 	size_t pos;
 	int fd, used_initial = 0;
 
-	if (run_dmenu("password:", NULL, 0, 1, pass, sizeof pass) != 0)
-		return 0; /* cancelled back to menu */
+	copy_trunc(pass, sizeof pass, initial_pass ? initial_pass : "");
 
 	if (preview_mode) {
 		if (build_start_payload(sess, custom, req, sizeof req) == 0) {
@@ -893,7 +1143,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 
 	if ((fd = greetd_connect()) < 0) {
 		snprintf(status_msg, sizeof status_msg, "greetd socket unavailable");
-		set_bar_msg(status_msg);
+		status_is_err = 1;
 		explicit_bzero(pass, sizeof pass);
 		return -1;
 	}
@@ -905,7 +1155,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 
 	if (greetd_rpc(fd, req, resp, sizeof resp) < 0) {
 		snprintf(status_msg, sizeof status_msg, "greetd IPC error");
-		set_bar_msg(status_msg);
+		status_is_err = 1;
 		close(fd);
 		explicit_bzero(pass, sizeof pass);
 		return -1;
@@ -914,6 +1164,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 	for (;;) {
 		if (json_get_str(resp, "type", rtype, sizeof rtype) != 0) {
 			snprintf(status_msg, sizeof status_msg, "invalid greetd reply");
+			status_is_err = 1;
 			greetd_cancel(fd);
 			close(fd);
 			explicit_bzero(pass, sizeof pass);
@@ -926,7 +1177,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 				snprintf(status_msg, sizeof status_msg, "Auth failed: %.240s", desc);
 			else
 				snprintf(status_msg, sizeof status_msg, "Auth failed");
-			set_bar_msg(status_msg);
+			status_is_err = 1;
 			greetd_cancel(fd);
 			close(fd);
 			explicit_bzero(pass, sizeof pass);
@@ -934,6 +1185,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 		}
 		if (strcmp(rtype, "auth_message") != 0) {
 			snprintf(status_msg, sizeof status_msg, "unknown greetd state");
+			status_is_err = 1;
 			greetd_cancel(fd);
 			close(fd);
 			explicit_bzero(pass, sizeof pass);
@@ -948,12 +1200,13 @@ authenticate_and_start(const Session *sess, const char *custom)
 		pos = 0;
 		if (strcmp(mtype, "secret") == 0) {
 			if (used_initial) {
-				if (run_dmenu(msg[0] ? msg : "password:", NULL, 0, 1, pass, sizeof pass) != 0) {
-					greetd_cancel(fd);
-					close(fd);
-					explicit_bzero(pass, sizeof pass);
-					return 0;
-				}
+				snprintf(status_msg, sizeof status_msg, "%.255s",
+					msg[0] ? msg : "Unexpected auth prompt");
+				status_is_err = 1;
+				greetd_cancel(fd);
+				close(fd);
+				explicit_bzero(pass, sizeof pass);
+				return -1;
 			}
 			used_initial = 1;
 			json_append_raw(req, sizeof req, &pos,
@@ -962,29 +1215,26 @@ authenticate_and_start(const Session *sess, const char *custom)
 			json_append_raw(req, sizeof req, &pos, "}");
 			explicit_bzero(pass, sizeof pass);
 		} else if (strcmp(mtype, "visible") == 0) {
-			char ans[256];
-			if (run_dmenu(msg[0] ? msg : "Input:", NULL, 0, 0, ans, sizeof ans) != 0) {
-				greetd_cancel(fd);
-				close(fd);
-				explicit_bzero(pass, sizeof pass);
-				return 0;
-			}
-			json_append_raw(req, sizeof req, &pos,
-				"{\"type\":\"post_auth_message_response\",\"response\":");
-			json_append_str(req, sizeof req, &pos, ans);
-			json_append_raw(req, sizeof req, &pos, "}");
-			explicit_bzero(ans, sizeof ans);
+			snprintf(status_msg, sizeof status_msg, "%.255s",
+				msg[0] ? msg : "Unsupported prompt");
+			status_is_err = 1;
+			greetd_cancel(fd);
+			close(fd);
+			explicit_bzero(pass, sizeof pass);
+			return -1;
 		} else {
 			if (msg[0]) {
-				snprintf(status_msg, sizeof status_msg, "%s", msg);
-				set_bar_msg(status_msg);
+				snprintf(status_msg, sizeof status_msg, "%.255s", msg);
+				status_is_err = 0;
+				draw_menu();
+				XFlush(dpy);
 			}
 			snprintf(req, sizeof req, "{\"type\":\"post_auth_message_response\"}");
 		}
 
 		if (greetd_rpc(fd, req, resp, sizeof resp) < 0) {
 			snprintf(status_msg, sizeof status_msg, "greetd IPC error");
-			set_bar_msg(status_msg);
+			status_is_err = 1;
 			close(fd);
 			explicit_bzero(pass, sizeof pass);
 			return -1;
@@ -996,7 +1246,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 	if (build_start_payload(sess, custom, req, sizeof req) < 0 ||
 	    greetd_rpc(fd, req, resp, sizeof resp) < 0) {
 		snprintf(status_msg, sizeof status_msg, "failed to start session");
-		set_bar_msg(status_msg);
+		status_is_err = 1;
 		greetd_cancel(fd);
 		close(fd);
 		return -1;
@@ -1007,7 +1257,7 @@ authenticate_and_start(const Session *sess, const char *custom)
 			snprintf(status_msg, sizeof status_msg, "Start failed: %.239s", desc);
 		else
 			snprintf(status_msg, sizeof status_msg, "Start failed");
-		set_bar_msg(status_msg);
+		status_is_err = 1;
 		close(fd);
 		return -1;
 	}
@@ -1019,83 +1269,366 @@ authenticate_and_start(const Session *sess, const char *custom)
 }
 
 static void
-pick_user(void)
+ui_init(void)
 {
-	char items[2048], sel[64];
-	size_t pos = 0;
-	int i;
+	static const char *fonts[] = { FONT_SPEC, "monospace:size=10" };
+	XSetWindowAttributes swa;
+	int i, fh, max_menu_h, init_menu_h, init_nvis;
+	struct timespec ts = { .tv_sec = 0, .tv_nsec = 10000000L };
 
-	items[0] = '\0';
-	for (i = 0; i < nusers; i++)
-		pos += (size_t)snprintf(items + pos, sizeof items - pos, "%s\n", users[i]);
-	if (run_dmenu("user:", items, 0, 0, sel, sizeof sel) == 0 && sel[0]) {
-		snprintf(cur_user, sizeof cur_user, "%s", sel);
-		status_msg[0] = '\0';
-		set_bar_msg("");
+	setlocale(LC_CTYPE, "");
+	XSetLocaleModifiers("");
+
+	if (!(dpy = XOpenDisplay(NULL)))
+		die("dwm-greeter: cannot open display");
+	screen = DefaultScreen(dpy);
+	root = RootWindow(dpy, screen);
+	sw = DisplayWidth(dpy, screen);
+	sh = DisplayHeight(dpy, screen);
+
+	if (XkbQueryExtension(dpy, NULL, &xkb_event_base, NULL, NULL, NULL))
+		XkbSelectEvents(dpy, XkbUseCoreKbd, XkbStateNotifyMask, XkbStateNotifyMask);
+
+	drw = drw_create(dpy, screen, root, (unsigned int)sw, 64);
+	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
+		die("dwm-greeter: no fonts could be loaded");
+
+	fh = drw->fonts->h;
+	lrpad = fh;
+	bh = fh + 8;
+	max_menu_h = 1 + bh + 1 + MAX_VISIBLE_LINES * bh;
+	drw_resize(drw, (unsigned int)sw, (unsigned int)(max_menu_h > bh ? max_menu_h : bh));
+
+	refresh_schemes();
+
+	swa.override_redirect = True;
+	swa.background_pixel = scheme[SchemeNorm][ColBg].pixel;
+	swa.event_mask = ExposureMask;
+	bar_win = XCreateWindow(dpy, root, 0, 0, (unsigned int)sw, (unsigned int)bh, 0,
+		CopyFromParent, CopyFromParent, CopyFromParent,
+		CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
+
+	build_items();
+	init_nvis = MIN(nvis_items, MAX_VISIBLE_LINES);
+	init_menu_h = 1 + bh + (init_nvis > 0 ? 1 + init_nvis * bh : 0);
+	last_menu_h = init_menu_h;
+
+	swa.event_mask = ExposureMask | KeyPressMask;
+	menu_win = XCreateWindow(dpy, root, 0, sh - init_menu_h,
+		(unsigned int)sw, (unsigned int)init_menu_h, 0,
+		CopyFromParent, CopyFromParent, CopyFromParent,
+		CWOverrideRedirect | CWBackPixel | CWEventMask, &swa);
+
+	if ((xim = XOpenIM(dpy, NULL, NULL, NULL)) != NULL) {
+		xic = XCreateIC(xim, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+			XNClientWindow, menu_win, XNFocusWindow, menu_win, NULL);
 	}
+
+	XMapRaised(dpy, bar_win);
+	XMapRaised(dpy, menu_win);
+	XSetInputFocus(dpy, menu_win, RevertToPointerRoot, CurrentTime);
+	for (i = 0; i < 100; i++) {
+		if (XGrabKeyboard(dpy, menu_win, True, GrabModeAsync, GrabModeAsync,
+		                  CurrentTime) == GrabSuccess)
+			break;
+		nanosleep(&ts, NULL);
+	}
+	draw_bar();
+	draw_menu();
+	XFlush(dpy);
 }
 
 static void
-pick_theme(void)
+ui_cleanup(void)
 {
-	char items[2048], sel[128];
-	size_t pos = 0;
 	int i;
 
-	if (nthemes == 0)
+	if (!dpy)
 		return;
-	items[0] = '\0';
-	for (i = 0; i < nthemes; i++)
-		pos += (size_t)snprintf(items + pos, sizeof items - pos, "%s\n", themes[i].name);
-	if (run_dmenu("theme:", items, 0, 0, sel, sizeof sel) == 0 && sel[0]) {
-		for (i = 0; i < nthemes; i++) {
-			if (strcmp(themes[i].name, sel) == 0) {
-				apply_theme(&themes[i]);
-				break;
-			}
-		}
+	XUngrabKeyboard(dpy, CurrentTime);
+	if (xic)
+		XDestroyIC(xic);
+	if (xim)
+		XCloseIM(xim);
+	if (menu_win)
+		XDestroyWindow(dpy, menu_win);
+	if (bar_win)
+		XDestroyWindow(dpy, bar_win);
+	for (i = 0; i < SchemeLast; i++) {
+		if (scheme[i])
+			drw_scm_free(drw, scheme[i], 3);
 	}
+	if (drw)
+		drw_free(drw);
+	XCloseDisplay(dpy);
+	dpy = NULL;
 }
 
-static const Session *
-find_session_by_label(const char *sel)
+static void
+append_utf8(char *dst, size_t cap, const char *src, int len)
 {
-	int i;
+	size_t cur = strlen(dst);
 
-	for (i = 0; i < nsessions; i++) {
-		if (strcmp(sessions[i].name, sel) == 0)
-			return &sessions[i];
-	}
-	return NULL;
+	if (len <= 0 || cur + (size_t)len >= cap)
+		return;
+	memcpy(dst + cur, src, (size_t)len);
+	dst[cur + (size_t)len] = '\0';
+}
+
+static void
+enter_mode(Mode next_mode, const char *initial_input)
+{
+	mode = next_mode;
+	if (initial_input)
+		copy_trunc(input_buf, sizeof input_buf, initial_input);
+	else
+		input_buf[0] = '\0';
+	explicit_bzero(pass_buf, sizeof pass_buf);
+	status_msg[0] = '\0';
+	status_is_err = 0;
+	build_items();
+	draw_menu();
 }
 
 static int
-build_main_menu(char *items, size_t cap)
+submit_password(void)
 {
-	size_t pos = 0;
-	int i;
+	copy_trunc(status_msg, sizeof status_msg, "Authenticating...");
+	status_is_err = 0;
+	draw_menu();
+	XFlush(dpy);
 
-	items[0] = '\0';
-	for (i = 0; i < nsessions; i++) {
-		if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0)
-			pos += (size_t)snprintf(items + pos, cap - pos, "%s\n", sessions[i].name);
+	if (pending_is_custom) {
+		Session cs;
+		int rc;
+		memset(&cs, 0, sizeof cs);
+		cs.type = SESS_CUSTOM;
+		copy_trunc(cs.id, sizeof cs.id, "custom");
+		rc = authenticate_and_start(&cs, custom_cmd, pass_buf);
+		explicit_bzero(pass_buf, sizeof pass_buf);
+		if (rc == 1)
+			return 1;
+	} else if (pending_sess) {
+		int rc = authenticate_and_start(pending_sess, NULL, pass_buf);
+		explicit_bzero(pass_buf, sizeof pass_buf);
+		if (rc == 1)
+			return 1;
+	} else {
+		explicit_bzero(pass_buf, sizeof pass_buf);
+		copy_trunc(status_msg, sizeof status_msg, "No session selected");
+		status_is_err = 1;
 	}
-	for (i = 0; i < nsessions; i++) {
-		if (last_session_id[0] && strcmp(sessions[i].id, last_session_id) == 0)
-			continue;
-		pos += (size_t)snprintf(items + pos, cap - pos, "%s\n", sessions[i].name);
+	draw_menu();
+	return 0;
+}
+
+static int
+handle_return(void)
+{
+	if (mode == MODE_PASSWORD)
+		return submit_password();
+
+	if (mode == MODE_CUSTOM_CMD) {
+		if (!input_buf[0]) {
+			copy_trunc(status_msg, sizeof status_msg, "Enter command");
+			status_is_err = 1;
+			draw_menu();
+			return 0;
+		}
+		copy_trunc(custom_cmd, sizeof custom_cmd, input_buf);
+		pending_sess = NULL;
+		pending_is_custom = 1;
+		enter_mode(MODE_PASSWORD, NULL);
+		return 0;
 	}
-	pos += (size_t)snprintf(items + pos, cap - pos, "cmd\nuser\n");
-	if (nthemes > 0)
-		pos += (size_t)snprintf(items + pos, cap - pos, "theme\n");
-	snprintf(items + pos, cap - pos, "reboot\npoweroff\n");
+
+	if (mode == MODE_USER) {
+		if (nvis_items > 0)
+			copy_trunc(cur_user, sizeof cur_user, users[vis_items[sel_idx].index]);
+		else if (input_buf[0])
+			copy_trunc(cur_user, sizeof cur_user, input_buf);
+		enter_mode(MODE_MAIN, NULL);
+		return 0;
+	}
+
+	if (mode == MODE_THEME) {
+		if (nvis_items > 0)
+			apply_theme(&themes[vis_items[sel_idx].index]);
+		enter_mode(MODE_MAIN, NULL);
+		return 0;
+	}
+
+	if (nvis_items <= 0)
+		return 0;
+
+	switch (vis_items[sel_idx].act) {
+	case ACT_SESSION:
+		pending_sess = &sessions[vis_items[sel_idx].index];
+		pending_is_custom = 0;
+		enter_mode(MODE_PASSWORD, NULL);
+		return 0;
+	case ACT_CUSTOM_CMD:
+		enter_mode(MODE_CUSTOM_CMD, custom_cmd);
+		return 0;
+	case ACT_USER:
+		enter_mode(MODE_USER, NULL);
+		return 0;
+	case ACT_THEME:
+		enter_mode(MODE_THEME, NULL);
+		return 0;
+	case ACT_REBOOT:
+		if (preview_mode) {
+			printf("[preview] systemctl reboot\n");
+			fflush(stdout);
+			return 1;
+		}
+		{
+			char *rb[] = { "systemctl", "reboot", NULL };
+			run_wait(rb);
+		}
+		return 0;
+	case ACT_POWEROFF:
+		if (preview_mode) {
+			printf("[preview] systemctl poweroff\n");
+			fflush(stdout);
+			return 1;
+		}
+		{
+			char *po[] = { "systemctl", "poweroff", NULL };
+			run_wait(po);
+		}
+		return 0;
+	default:
+		return 0;
+	}
+}
+
+static int
+handle_key(XKeyEvent *ev)
+{
+	char buf[64];
+	KeySym ksym = NoSymbol;
+	Status st = 0;
+	int len, is_list;
+
+	if (xic)
+		len = Xutf8LookupString(xic, ev, buf, (int)sizeof buf - 1, &ksym, &st);
+	else
+		len = XLookupString(ev, buf, (int)sizeof buf - 1, &ksym, NULL);
+	if (len < 0)
+		len = 0;
+	buf[len] = '\0';
+
+	is_list = (mode == MODE_MAIN || mode == MODE_USER || mode == MODE_THEME);
+
+	if ((ev->state & ControlMask) && (ksym == XK_u || ksym == XK_U)) {
+		if (mode == MODE_PASSWORD) {
+			explicit_bzero(pass_buf, sizeof pass_buf);
+		} else {
+			input_buf[0] = '\0';
+			if (is_list)
+				filter_items();
+		}
+		status_msg[0] = '\0';
+		draw_menu();
+		return 0;
+	}
+
+	if (ksym == XK_Escape) {
+		if (mode != MODE_MAIN) {
+			enter_mode(MODE_MAIN, NULL);
+			return 0;
+		}
+		if (input_buf[0]) {
+			input_buf[0] = '\0';
+			filter_items();
+			status_msg[0] = '\0';
+			draw_menu();
+			return 0;
+		}
+		if (preview_mode)
+			return 1;
+		status_msg[0] = '\0';
+		draw_menu();
+		return 0;
+	}
+
+	if (is_list && nvis_items > 0) {
+		if (ksym == XK_Down || ksym == XK_Tab ||
+		    ((ev->state & ControlMask) && (ksym == XK_n || ksym == XK_N || ksym == XK_j || ksym == XK_J))) {
+			sel_idx = (sel_idx + 1) % nvis_items;
+			clamp_scroll();
+			draw_menu();
+			return 0;
+		}
+		if (ksym == XK_Up || ksym == XK_ISO_Left_Tab ||
+		    (ksym == XK_Tab && (ev->state & ShiftMask)) ||
+		    ((ev->state & ControlMask) && (ksym == XK_p || ksym == XK_P || ksym == XK_k || ksym == XK_K))) {
+			sel_idx = (sel_idx + nvis_items - 1) % nvis_items;
+			clamp_scroll();
+			draw_menu();
+			return 0;
+		}
+		if (ksym == XK_Home) {
+			sel_idx = 0;
+			clamp_scroll();
+			draw_menu();
+			return 0;
+		}
+		if (ksym == XK_End) {
+			sel_idx = nvis_items - 1;
+			clamp_scroll();
+			draw_menu();
+			return 0;
+		}
+		if (ksym == XK_Page_Up) {
+			sel_idx -= MAX_VISIBLE_LINES;
+			clamp_scroll();
+			draw_menu();
+			return 0;
+		}
+		if (ksym == XK_Page_Down) {
+			sel_idx += MAX_VISIBLE_LINES;
+			clamp_scroll();
+			draw_menu();
+			return 0;
+		}
+	}
+
+	if (ksym == XK_Return || ksym == XK_KP_Enter)
+		return handle_return();
+
+	if (ksym == XK_BackSpace) {
+		if (mode == MODE_PASSWORD) {
+			utf8_pop(pass_buf);
+		} else {
+			utf8_pop(input_buf);
+			if (is_list)
+				filter_items();
+		}
+		status_msg[0] = '\0';
+		draw_menu();
+		return 0;
+	}
+
+	if (len > 0 && !(ev->state & (ControlMask | Mod1Mask)) && (unsigned char)buf[0] >= 0x20) {
+		if (mode == MODE_PASSWORD) {
+			append_utf8(pass_buf, sizeof pass_buf, buf, len);
+		} else {
+			append_utf8(input_buf, sizeof input_buf, buf, len);
+			if (is_list)
+				filter_items();
+		}
+		status_msg[0] = '\0';
+		draw_menu();
+	}
 	return 0;
 }
 
 int
 main(int argc, char **argv)
 {
-	int i;
+	int i, xfd, running = 1;
 	const char *bg_dir = BACKGROUNDS_SYS;
 
 	for (i = 1; i < argc; i++) {
@@ -1111,7 +1644,7 @@ main(int argc, char **argv)
 		static char home_bg[512];
 		const char *home = getenv("HOME");
 		if (home) {
-			snprintf(home_bg, sizeof home_bg, "%s/.local/share/backgrounds", home);
+			snprintf(home_bg, sizeof home_bg, "%.480s/.local/share/backgrounds", home);
 			if (access(home_bg, R_OK | X_OK) == 0)
 				bg_dir = home_bg;
 		}
@@ -1124,83 +1657,53 @@ main(int argc, char **argv)
 	load_state();
 
 	if (nthemes > 0) {
-		int idx = 0;
+		int tidx = 0;
 		for (i = 0; i < nthemes; i++) {
 			if (last_theme_name[0] && strcmp(themes[i].name, last_theme_name) == 0) {
-				idx = i;
+				tidx = i;
 				break;
 			}
 		}
-		apply_theme(&themes[idx]);
+		apply_theme(&themes[tidx]);
 	}
 
 	if (!preview_mode) {
 		char *xkb[] = { "setxkbmap", "-layout", "us,ua", "-option", "grp:win_space_toggle", NULL };
 		run_wait(xkb);
 	}
-	start_bar();
 
-	for (;;) {
-		char items[4096], sel[512], prompt[300];
-		int lines = build_main_menu(items, sizeof items);
-		const Session *chosen;
+	ui_init();
+	xfd = ConnectionNumber(dpy);
 
-		if (status_msg[0])
-			copy_trunc(prompt, sizeof prompt, status_msg);
-		else
-			snprintf(prompt, sizeof prompt, "%s:", cur_user);
+	while (running) {
+		struct pollfd pfd = { .fd = xfd, .events = POLLIN };
+		XEvent ev;
 
-		if (run_dmenu(prompt, items, lines, 0, sel, sizeof sel) != 0) {
-			if (preview_mode)
-				break;
-			continue;
-		}
-		if (!sel[0])
-			continue;
-
-		status_msg[0] = '\0';
-		set_bar_msg("");
-
-		if (strcmp(sel, "reboot") == 0) {
-			if (preview_mode) {
-				printf("[preview] systemctl reboot\n");
-				break;
-			}
-			stop_children();
-			{
-				char *rb[] = { "systemctl", "reboot", NULL };
-				run_wait(rb);
-			}
-		} else if (strcmp(sel, "poweroff") == 0) {
-			if (preview_mode) {
-				printf("[preview] systemctl poweroff\n");
-				break;
-			}
-			stop_children();
-			{
-				char *po[] = { "systemctl", "poweroff", NULL };
-				run_wait(po);
-			}
-		} else if (strcmp(sel, "user") == 0) {
-			pick_user();
-		} else if (strcmp(sel, "theme") == 0) {
-			pick_theme();
-		} else if (strcmp(sel, "cmd") == 0) {
-			if (run_dmenu("cmd:", NULL, 0, 0, custom_cmd, sizeof custom_cmd) == 0 &&
-			    custom_cmd[0]) {
-				Session cs;
-				memset(&cs, 0, sizeof cs);
-				cs.type = SESS_CUSTOM;
-				snprintf(cs.id, sizeof cs.id, "custom");
-				if (authenticate_and_start(&cs, custom_cmd) == 1)
+		while (XPending(dpy)) {
+			XNextEvent(dpy, &ev);
+			if (ev.type == Expose && ev.xexpose.count == 0) {
+				if (ev.xexpose.window == bar_win)
+					draw_bar();
+				else if (ev.xexpose.window == menu_win)
+					draw_menu();
+			} else if (ev.type == KeyPress) {
+				if (handle_key(&ev.xkey)) {
+					running = 0;
 					break;
+				}
+			} else if (xkb_event_base >= 0 && ev.type == xkb_event_base) {
+				draw_bar();
 			}
-		} else if ((chosen = find_session_by_label(sel)) != NULL) {
-			if (authenticate_and_start(chosen, NULL) == 1)
-				break;
 		}
+		if (!running)
+			break;
+
+		XFlush(dpy);
+		if (poll(&pfd, 1, 1000) == 0)
+			draw_bar();
 	}
 
-	stop_children();
+	explicit_bzero(pass_buf, sizeof pass_buf);
+	ui_cleanup();
 	return 0;
 }
