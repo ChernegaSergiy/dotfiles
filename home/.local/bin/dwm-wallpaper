@@ -65,9 +65,21 @@ restart_dunst() {
     setsid -f dunst -conf "$conf" >/dev/null 2>&1
 }
 
+# Convert #RRGGBB and alpha to rgba(R,G,B,A) for Zathura highlights.
+hex_to_rgba() {
+    hex=${1#\#}
+    r=$(printf '%d' "0x${hex%????}")
+    g=${hex#??}
+    g=$(printf '%d' "0x${g%??}")
+    b=$(printf '%d' "0x${hex#????}")
+    printf 'rgba(%d,%d,%d,%s)' "$r" "$g" "$b" "$2"
+}
+
 # Write the Zathura theme file with the loaded palette.
 update_zathura() {
     mkdir -p "$zathura_dir"
+    hl=$(hex_to_rgba "$DWM_ACCENT" 0.35)
+    hl_active=$(hex_to_rgba "$DWM_ACCENT" 0.55)
     cat >"$zathura_dir/theme" <<EOF
 set default-bg "$DWM_ST_BG"
 set default-fg "$DWM_ST_FG"
@@ -91,8 +103,11 @@ set index-bg "$DWM_ST_BG"
 set index-fg "$DWM_ST_FG"
 set index-active-bg "$DWM_ACCENT"
 set index-active-fg "$DWM_ON_ACCENT"
-set highlight-color "$DWM_ACCENT"
-set highlight-active-color "$DUNST_CRITICAL_FG"
+set highlight-color "$hl"
+set highlight-active-color "$hl_active"
+set highlight-fg "$DWM_ON_ACCENT"
+set render-loading-bg "$DWM_ST_BG"
+set render-loading-fg "$DWM_ST_FG"
 set recolor-lightcolor "$DWM_ST_BG"
 set recolor-darkcolor "$DWM_ST_FG"
 EOF
