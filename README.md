@@ -14,12 +14,12 @@ The `home/` directory mirrors the layout of your home directory. Each component 
 
 ## Restore the setup
 
-For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, and the X11 development headers specified in each component’s `config.mk`.
+For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, `pkg-config`, the X11 development headers specified in each component’s `config.mk`, and `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
 
 ```sh
 make -C ~/suckless/dwm
 install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm-tray
-for app in dmenu st slstatus; do
+for app in dmenu st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
 make -C ~/suckless/slock
@@ -123,7 +123,7 @@ The configuration also loads NVM and the system command-not-found handler when a
 
 Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
 
-`yazi.toml` opens images with `feh` and PDFs with `papers`. `home/.local/share/applications/yazi.desktop` launches `st -e yazi %f` for opening directories (`xdg-mime default yazi.desktop inode/directory`). Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
+`yazi.toml` opens images with `feh` and PDFs with `papers`. `home/.local/share/applications/yazi.desktop` launches `st -e yazi %f` for opening directories (`xdg-mime default yazi.desktop inode/directory`), while `home/suckless/yazi-fm1/` and `home/.local/share/dbus-1/services/org.freedesktop.FileManager1.service` handle DBus `ShowItems` ("Show in folder") requests so Yazi opens directly on the target file. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
 
 ## Wallpaper
 
