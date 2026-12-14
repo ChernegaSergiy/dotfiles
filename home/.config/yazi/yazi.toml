@@ -1,5 +1,5 @@
 [opener]
-photo = [{ run = "feh --auto-zoom -- %s", desc = "feh", for = "linux", orphan = true }]
+photo = [{ run = "feh --scale-down -- %s", desc = "feh", for = "linux", orphan = true }]
 pdf = [{ run = "papers -- %s", desc = "Papers", for = "linux", orphan = true }]
 
 [open]
