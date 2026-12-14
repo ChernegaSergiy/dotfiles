@@ -11,6 +11,10 @@ The `home/` directory mirrors the layout of your home directory. Each component 
 | ![Tiled terminals in dwm](docs/screenshots/00-desktop.png) | ![Static wallpaper and status bar](docs/screenshots/01-wallpaper.png) |
 | **Fastfetch** | **Launcher** |
 | ![fastfetch in a floating st terminal](docs/screenshots/02-fastfetch.png) | ![dmenu and a Dunst notification](docs/screenshots/03-launcher.png) |
+| **Greeter** | **File manager** |
+| ![dwm-greeter login screen](docs/screenshots/04-greeter.png) | ![Yazi file manager with SIXEL preview in st](docs/screenshots/05-yazi.png) |
+| **Viewers** | |
+| ![Zathura PDF viewer and feh image viewer](docs/screenshots/06-zathura.png) | |
 
 ## Restore the setup
 
