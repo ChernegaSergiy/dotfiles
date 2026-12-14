@@ -1,0 +1,5 @@
+# Zoom with +, =, - in addition to Up/Down
+reload_plus
+reload_minus
+zoom_in  plus equal Up
+zoom_out minus KP_Subtract Down
