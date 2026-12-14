@@ -1,0 +1,49 @@
+#!/bin/sh
+# dwm-xinit - minimal X11 launcher using xinit (avoids startx initrc_exec_t transition)
+set -u
+
+if [ "$#" -lt 1 ]; then
+    echo "usage: dwm-xinit command [args...]" >&2
+    exit 1
+fi
+
+d=0
+while [ -e "/tmp/.X$d-lock" ] || [ -S "/tmp/.X11-unix/X$d" ]; do
+    d=$((d + 1))
+done
+display=":$d"
+
+vtarg=""
+t=$(tty 2>/dev/null || true)
+case "$t" in
+    /dev/tty[0-9]*)
+        vtarg="vt${t#/dev/tty} -keeptty"
+        export XORG_RUN_AS_USER_OK=1
+        ;;
+esac
+
+if [ -z "${XAUTHORITY:-}" ]; then
+    XAUTHORITY="$HOME/.Xauthority"
+    export XAUTHORITY
+fi
+
+mcookie=$(/usr/bin/mcookie)
+xserverauthfile="$HOME/.serverauth.$$"
+hostname=$(uname -n)
+trap 'rm -f "$xserverauthfile"' HUP INT QUIT TERM
+
+/usr/bin/xauth -q -f "$xserverauthfile" <<EOF
+add :0 . $mcookie
+EOF
+/usr/bin/xauth -q <<EOF
+add $display . $mcookie
+add $hostname$display . $mcookie
+EOF
+
+# shellcheck disable=SC2086
+/usr/bin/xinit /usr/bin/env "$@" -- /usr/bin/X "$display" $vtarg -auth "$xserverauthfile" -nolisten tcp
+retval=$?
+
+/usr/bin/xauth -q remove "$display" "$hostname$display" 2>/dev/null || true
+rm -f "$xserverauthfile"
+exit "$retval"

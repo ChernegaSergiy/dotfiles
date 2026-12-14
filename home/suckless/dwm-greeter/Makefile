@@ -29,7 +29,7 @@ clean:
 
 install: all
 	mkdir -p ${DESTDIR}${PREFIX}/bin
-	cp -f dwm-greeter dwm-greeter-bar ${DESTDIR}${PREFIX}/bin
-	chmod 755 ${DESTDIR}${PREFIX}/bin/dwm-greeter ${DESTDIR}${PREFIX}/bin/dwm-greeter-bar
+	cp -f dwm-greeter dwm-greeter-bar dwm-xinit ${DESTDIR}${PREFIX}/bin
+	chmod 755 ${DESTDIR}${PREFIX}/bin/dwm-greeter ${DESTDIR}${PREFIX}/bin/dwm-greeter-bar ${DESTDIR}${PREFIX}/bin/dwm-xinit
 
 .PHONY: all clean install

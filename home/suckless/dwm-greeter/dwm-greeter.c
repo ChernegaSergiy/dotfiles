@@ -837,11 +837,7 @@ build_start_payload(const Session *sess, const char *custom, char *out, size_t c
 		return -1;
 
 	if (sess->type == SESS_X11) {
-		if (json_append_str(out, cap, &pos, "/usr/bin/sh") < 0 ||
-		    json_append_raw(out, cap, &pos, ",") < 0 ||
-		    json_append_str(out, cap, &pos, "/usr/bin/startx") < 0 ||
-		    json_append_raw(out, cap, &pos, ",") < 0 ||
-		    json_append_str(out, cap, &pos, "/usr/bin/env") < 0)
+		if (json_append_str(out, cap, &pos, "/usr/local/bin/dwm-xinit") < 0)
 			return -1;
 		for (i = 0; i < nargs; i++) {
 			if (json_append_raw(out, cap, &pos, ",") < 0 ||
