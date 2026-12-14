@@ -121,9 +121,9 @@ The configuration also loads NVM and the system command-not-found handler when a
 
 ## File manager
 
-Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
+Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `keymap.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
 
-`yazi.toml` opens images with `feh` and PDFs with `papers`. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
+`yazi.toml` opens images with `feh` and PDFs with `papers`. `keymap.toml` binds `Ctrl+N` to open selected files in `dwm-drag` (a floating GTK4 drag-and-drop palette styled with the active dwm palette, requiring PyGObject GTK 4) and `Ctrl+Y` to copy them to the X11 clipboard as `text/uri-list` via `xclip`. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
 
 ## Wallpaper
 
