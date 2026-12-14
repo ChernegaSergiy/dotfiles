@@ -2,7 +2,7 @@
 
 [![License: CSSM Unlimited License v2.0](https://img.shields.io/badge/License-CSSM%20Unlimited%20License%20v2.0-blue.svg?logo=opensourceinitiative)](LICENSE)
 
-The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray.
+The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray, and the st build includes ring-buffer scrollback and SIXEL graphics support.
 
 ## Screenshots
 
@@ -118,6 +118,12 @@ git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/z
 ```
 
 The configuration also loads NVM and the system command-not-found handler when available. It adds `~/.local/bin` to `PATH`.
+
+## File manager
+
+Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
+
+`yazi.toml` opens images with `feh` and PDFs with `papers`. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
 
 ## Wallpaper
 
