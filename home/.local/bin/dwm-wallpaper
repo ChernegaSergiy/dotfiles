@@ -8,6 +8,7 @@
 #   dwm-wallpaper loop        apply a random theme periodically
 #   dwm-wallpaper pick        print a random theme name
 #   dwm-wallpaper dunst NAME  restart Dunst with the colors of NAME
+#   dwm-wallpaper zathura NAME  write Zathura theme for NAME
 #
 # A theme is NAME.png plus NAME.theme in ~/.local/share/backgrounds.
 #
@@ -19,6 +20,7 @@
 # theme files, Dunst configuration and the name of the current theme
 backgrounds="$HOME/.local/share/backgrounds"
 dunst_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dunst"
+zathura_dir="${XDG_CONFIG_HOME:-$HOME/.config}/zathura"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 current="$cache/dwm-wallpaper"
 
@@ -63,6 +65,39 @@ restart_dunst() {
     setsid -f dunst -conf "$conf" >/dev/null 2>&1
 }
 
+# Write the Zathura theme file with the loaded palette.
+update_zathura() {
+    mkdir -p "$zathura_dir"
+    cat >"$zathura_dir/theme" <<EOF
+set default-bg "$DWM_ST_BG"
+set default-fg "$DWM_ST_FG"
+set statusbar-bg "$DWM_BG"
+set statusbar-fg "$DWM_FG"
+set inputbar-bg "$DWM_BG"
+set inputbar-fg "$DWM_FG"
+set notification-bg "$DWM_BG"
+set notification-fg "$DWM_FG"
+set notification-warning-bg "$DWM_BG"
+set notification-warning-fg "$DWM_ACCENT"
+set notification-error-bg "$DWM_BG"
+set notification-error-fg "$DUNST_CRITICAL_FG"
+set completion-bg "$DWM_BG"
+set completion-fg "$DWM_FG"
+set completion-group-bg "$DWM_ST_BG"
+set completion-group-fg "$DWM_ACCENT"
+set completion-highlight-bg "$DWM_ACCENT"
+set completion-highlight-fg "$DWM_ON_ACCENT"
+set index-bg "$DWM_ST_BG"
+set index-fg "$DWM_ST_FG"
+set index-active-bg "$DWM_ACCENT"
+set index-active-fg "$DWM_ON_ACCENT"
+set highlight-color "$DWM_ACCENT"
+set highlight-active-color "$DUNST_CRITICAL_FG"
+set recolor-lightcolor "$DWM_ST_BG"
+set recolor-darkcolor "$DWM_ST_FG"
+EOF
+}
+
 # Recolor open st terminals: OSC 10, 11 and 12 set the foreground,
 # background and cursor colors.
 recolor_terminals() {
@@ -90,12 +125,14 @@ apply() {
         "$DWM_BG $DWM_FG $DWM_BORDER $DWM_ACCENT $DWM_ON_ACCENT $DWM_ST_BG $DWM_ST_FG"
     restart_dunst
     recolor_terminals
+    update_zathura
 }
 
 # command line
 case ${1-} in
     pick) pick ;;
     dunst) load "$2" && restart_dunst ;;
+    zathura) load "$2" && update_zathura ;;
     loop)
         while sleep "${WALLPAPER_INTERVAL:-900}"; do
             n=$(pick)

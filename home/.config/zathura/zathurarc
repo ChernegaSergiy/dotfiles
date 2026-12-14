@@ -1,0 +1,8 @@
+set font "JetBrainsMono Nerd Font Mono 10"
+set selection-clipboard clipboard
+set adjust-open best-fit
+set window-title-basename true
+set statusbar-home-tilde true
+set guioptions "s"
+set recolor-keephue true
+include theme
