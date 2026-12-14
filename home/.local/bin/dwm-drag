@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""Floating GTK4 drag-and-drop palette for files selected in Yazi or CLI."""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico", ".tiff", ".tif"}
+
+DEFAULT_PALETTE = {
+    "DWM_BG": "#192039",
+    "DWM_FG": "#d8d5df",
+    "DWM_BORDER": "#393444",
+    "DWM_ST_BG": "#151b30",
+    "DWM_ST_FG": "#e4e0e9",
+    "DWM_ACCENT": "#9badff",
+    "DWM_ON_ACCENT": "#11182e",
+}
+
+
+def load_palette() -> dict[str, str]:
+    """Load active dwm theme colors from cache, env, or default palette."""
+    palette = dict(DEFAULT_PALETTE)
+    for key in palette:
+        if os.environ.get(key):
+            palette[key] = os.environ[key]
+
+    cache_home = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+    current_file = os.path.join(cache_home, "dwm-wallpaper")
+    try:
+        with open(current_file, encoding="utf-8") as fh:
+            theme = fh.read().strip()
+    except OSError:
+        return palette
+
+    theme_file = os.path.expanduser(f"~/.local/share/backgrounds/{theme}.theme")
+    try:
+        with open(theme_file, encoding="utf-8") as fh:
+            content = fh.read()
+    except OSError:
+        return palette
+
+    for key, val in re.findall(r"(DWM_[A-Z0-9_]+)=['\"]([^'\"]+)['\"]", content):
+        if key in palette:
+            palette[key] = val
+    return palette
+
+
+def format_size(path: str) -> str:
+    """Return human-readable size or folder summary for a path."""
+    if os.path.isdir(path):
+        return "Folder"
+    ext = os.path.splitext(path)[1].lstrip(".").upper()
+    try:
+        size = float(os.path.getsize(path))
+    except OSError:
+        return ext or "File"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024.0 or unit == "TB":
+            num = f"{int(size)}" if unit == "B" else f"{size:.1f}".rstrip("0").rstrip(".")
+            return f"{num} {unit}" + (f" · {ext}" if ext else "")
+        size /= 1024.0
+    return ext or "File"
+
+
+def build_uri_bytes(gfiles: list[Gio.File]) -> bytes:
+    """Serialize Gio.Files as CRLF-delimited text/uri-list bytes."""
+    return "".join(f"{gf.get_uri()}\r\n" for gf in gfiles).encode("utf-8")
+
+
+def copy_uris_to_clipboard(gfiles: list[Gio.File]) -> bool:
+    """Copy text/uri-list to X11 clipboard using xclip."""
+    try:
+        subprocess.run(
+            ["xclip", "-selection", "clipboard", "-t", "text/uri-list"],
+            input=build_uri_bytes(gfiles),
+            check=True,
+        )
+        return True
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"dwm-drag: clipboard copy failed: {exc}", file=sys.stderr)
+        return False
+
+
+def make_content_provider(gfiles: list[Gio.File]) -> Gdk.ContentProvider:
+    """Build combined Gdk.FileList + text/uri-list provider for broad app compatibility."""
+    file_list = Gdk.FileList.new_from_list(gfiles)
+    val = GObject.Value(Gdk.FileList, file_list)
+    cp_files = Gdk.ContentProvider.new_for_value(val)
+    cp_uris = Gdk.ContentProvider.new_for_bytes("text/uri-list", GLib.Bytes.new(build_uri_bytes(gfiles)))
+    return Gdk.ContentProvider.new_union([cp_files, cp_uris])
+
+
+def build_thumbnail(path: str, gfile: Gio.File) -> Gtk.Widget:
+    """Create a 40x40 rounded preview thumbnail or MIME icon badge."""
+    frame = Gtk.Box()
+    frame.add_css_class("thumb")
+    frame.set_size_request(40, 40)
+    frame.set_valign(Gtk.Align.CENTER)
+    frame.set_overflow(Gtk.Overflow.HIDDEN)
+
+    ext = os.path.splitext(path)[1].lower()
+    if ext in IMAGE_EXTS:
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 80, 80, True)
+            texture = Gdk.Texture.new_for_pixbuf(pixbuf)
+            pic = Gtk.Picture.new_for_paintable(texture)
+            pic.set_content_fit(Gtk.ContentFit.COVER)
+            pic.set_size_request(40, 40)
+            frame.append(pic)
+            return frame
+        except GLib.Error:
+            pass
+
+    icon = None
+    try:
+        info = gfile.query_info("standard::icon", Gio.FileQueryInfoFlags.NONE, None)
+        icon = info.get_icon()
+    except GLib.Error:
+        pass
+
+    if icon is None:
+        icon_name = "folder" if os.path.isdir(path) else "text-x-generic"
+        img = Gtk.Image.new_from_icon_name(icon_name)
+    else:
+        img = Gtk.Image.new_from_gicon(icon)
+    img.set_pixel_size(24)
+    img.set_hexpand(True)
+    img.set_vexpand(True)
+    img.set_halign(Gtk.Align.CENTER)
+    img.set_valign(Gtk.Align.CENTER)
+    frame.append(img)
+    return frame
+
+
+class DragApp(Gtk.Application):
+    """Main GTK4 application hosting the floating drag-and-drop palette."""
+
+    def __init__(self, paths: list[str], keep: bool) -> None:
+        super().__init__(application_id=None)
+        self.paths = paths
+        self.gfiles = [Gio.File.new_for_path(p) for p in paths]
+        self.keep = keep
+        self.dropped_indices: set[int] = set()
+        self.win: Gtk.ApplicationWindow | None = None
+        self.copy_btn: Gtk.Button | None = None
+
+    def _apply_css(self) -> None:
+        pal = load_palette()
+        css = f"""
+        window.dwm-drag-win {{
+            background-color: {pal["DWM_ST_BG"]};
+            color: {pal["DWM_ST_FG"]};
+            border: 1px solid {pal["DWM_BORDER"]};
+            border-radius: 12px;
+            font-family: "JetBrainsMono Nerd Font Mono", monospace;
+            font-size: 13px;
+        }}
+        .root-box {{
+            padding: 12px;
+        }}
+        .header-count {{
+            font-weight: 700;
+            font-size: 13px;
+            color: {pal["DWM_ST_FG"]};
+        }}
+        .header-hint {{
+            font-size: 11px;
+            color: alpha({pal["DWM_FG"]}, 0.65);
+        }}
+        .hdr-btn {{
+            background-color: {pal["DWM_BG"]};
+            color: {pal["DWM_FG"]};
+            border: 1px solid {pal["DWM_BORDER"]};
+            border-radius: 7px;
+            padding: 4px 10px;
+            min-height: 24px;
+            font-size: 11px;
+            font-weight: 600;
+        }}
+        .hdr-btn:hover {{
+            border-color: {pal["DWM_ACCENT"]};
+            color: {pal["DWM_ACCENT"]};
+        }}
+        .close-btn {{
+            padding: 4px 8px;
+        }}
+        .drag-all {{
+            background-color: alpha({pal["DWM_ACCENT"]}, 0.16);
+            border: 1px solid {pal["DWM_ACCENT"]};
+            border-radius: 10px;
+            padding: 9px 12px;
+        }}
+        .drag-all:hover {{
+            background-color: alpha({pal["DWM_ACCENT"]}, 0.25);
+        }}
+        .drag-all-label {{
+            color: {pal["DWM_ACCENT"]};
+            font-weight: 700;
+            font-size: 12px;
+        }}
+        .card {{
+            background-color: {pal["DWM_BG"]};
+            border: 1px solid {pal["DWM_BORDER"]};
+            border-radius: 10px;
+            padding: 8px 10px;
+        }}
+        .card:hover {{
+            border-color: {pal["DWM_ACCENT"]};
+        }}
+        .card.dragging {{
+            opacity: 0.55;
+            border-color: {pal["DWM_ACCENT"]};
+        }}
+        .card.dropped {{
+            opacity: 0.45;
+        }}
+        .thumb {{
+            background-color: {pal["DWM_ST_BG"]};
+            border-radius: 8px;
+        }}
+        .file-name {{
+            font-weight: 700;
+            font-size: 12px;
+            color: {pal["DWM_ST_FG"]};
+        }}
+        .file-meta {{
+            font-size: 11px;
+            color: alpha({pal["DWM_FG"]}, 0.65);
+        }}
+        .grip {{
+            color: alpha({pal["DWM_FG"]}, 0.5);
+            font-size: 14px;
+        }}
+        .card.dropped .grip {{
+            color: {pal["DWM_ACCENT"]};
+        }}
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_string(css)
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+    def _attach_drag(
+        self,
+        widget: Gtk.Widget,
+        gfiles: list[Gio.File],
+        grip_label: Gtk.Label | None = None,
+        index: int | None = None,
+        is_all: bool = False,
+    ) -> None:
+        source = Gtk.DragSource()
+        source.set_actions(Gdk.DragAction.COPY)
+        source.set_content(make_content_provider(gfiles))
+        state = {"cancelled": False}
+
+        def on_begin(_src: Gtk.DragSource, _drag: Gdk.Drag) -> None:
+            state["cancelled"] = False
+            widget.add_css_class("dragging")
+            source.set_icon(Gtk.WidgetPaintable.new(widget), 16, 16)
+
+        def on_cancel(_src: Gtk.DragSource, _drag: Gdk.Drag, _reason: Gdk.DragCancelReason) -> bool:
+            state["cancelled"] = True
+            return False
+
+        def on_end(_src: Gtk.DragSource, _drag: Gdk.Drag, _delete_data: bool) -> None:
+            widget.remove_css_class("dragging")
+            if state["cancelled"] or self.keep:
+                return
+            if is_all or len(self.paths) == 1:
+                if self.win:
+                    self.win.close()
+                return
+            if index is not None:
+                self.dropped_indices.add(index)
+                widget.add_css_class("dropped")
+                if grip_label:
+                    grip_label.set_text("✓")
+                if len(self.dropped_indices) >= len(self.paths) and self.win:
+                    self.win.close()
+
+        source.connect("drag-begin", on_begin)
+        source.connect("drag-cancel", on_cancel)
+        source.connect("drag-end", on_end)
+        widget.add_controller(source)
+        widget.set_cursor_from_name("grab")
+
+    def _on_copy(self, *_args: object) -> None:
+        if not copy_uris_to_clipboard(self.gfiles) or not self.copy_btn:
+            return
+        self.copy_btn.set_label("Copied")
+
+        def reset_label() -> bool:
+            if self.copy_btn:
+                self.copy_btn.set_label("Copy")
+            return False
+
+        GLib.timeout_add(1200, reset_label)
+
+    def _build_card(self, index: int, path: str, gfile: Gio.File) -> Gtk.Box:
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        card.add_css_class("card")
+        card.append(build_thumbnail(path, gfile))
+
+        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        info_box.set_hexpand(True)
+        info_box.set_valign(Gtk.Align.CENTER)
+
+        name_lbl = Gtk.Label(label=os.path.basename(path) or path)
+        name_lbl.add_css_class("file-name")
+        name_lbl.set_xalign(0.0)
+        name_lbl.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        name_lbl.set_max_width_chars(28)
+
+        meta_lbl = Gtk.Label(label=format_size(path))
+        meta_lbl.add_css_class("file-meta")
+        meta_lbl.set_xalign(0.0)
+
+        info_box.append(name_lbl)
+        info_box.append(meta_lbl)
+        card.append(info_box)
+
+        grip = Gtk.Label(label="⠿")
+        grip.add_css_class("grip")
+        grip.set_valign(Gtk.Align.CENTER)
+        card.append(grip)
+
+        self._attach_drag(card, [gfile], grip_label=grip, index=index)
+        return card
+
+    def do_activate(self) -> None:
+        self._apply_css()
+
+        win = Gtk.ApplicationWindow(application=self)
+        win.add_css_class("dwm-drag-win")
+        win.set_title("dwm-drag")
+        win.set_decorated(False)
+        win.set_resizable(False)
+        win.set_default_size(360, -1)
+        self.win = win
+
+        key_ctrl = Gtk.EventControllerKey()
+
+        def on_key(_ctrl: Gtk.EventControllerKey, keyval: int, _kc: int, _state: Gdk.ModifierType) -> bool:
+            if keyval in (Gdk.KEY_Escape, Gdk.KEY_q):
+                win.close()
+                return True
+            if keyval == Gdk.KEY_c:
+                self._on_copy()
+                return True
+            return False
+
+        key_ctrl.connect("key-pressed", on_key)
+        win.add_controller(key_ctrl)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.add_css_class("root-box")
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        title_box.set_hexpand(True)
+        count = len(self.paths)
+        count_lbl = Gtk.Label(label=f"{count} file" if count == 1 else f"{count} files")
+        count_lbl.add_css_class("header-count")
+        count_lbl.set_xalign(0.0)
+        hint_lbl = Gtk.Label(label="drag to drop")
+        hint_lbl.add_css_class("header-hint")
+        hint_lbl.set_xalign(0.0)
+        title_box.append(count_lbl)
+        title_box.append(hint_lbl)
+        header.append(title_box)
+
+        copy_btn = Gtk.Button(label="Copy")
+        copy_btn.add_css_class("hdr-btn")
+        copy_btn.connect("clicked", self._on_copy)
+        self.copy_btn = copy_btn
+        header.append(copy_btn)
+
+        close_btn = Gtk.Button(label="×")
+        close_btn.add_css_class("hdr-btn")
+        close_btn.add_css_class("close-btn")
+        close_btn.connect("clicked", lambda *_: win.close())
+        header.append(close_btn)
+        root.append(header)
+
+        if count > 1:
+            all_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            all_box.add_css_class("drag-all")
+            all_lbl = Gtk.Label(label=f"Drag all {count} files")
+            all_lbl.add_css_class("drag-all-label")
+            all_lbl.set_hexpand(True)
+            all_lbl.set_xalign(0.0)
+            all_grip = Gtk.Label(label="⠿")
+            all_grip.add_css_class("drag-all-label")
+            all_box.append(all_lbl)
+            all_box.append(all_grip)
+            self._attach_drag(all_box, self.gfiles, is_all=True)
+            root.append(all_box)
+
+        scrolled = Gtk.ScrolledWindow()
+        scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scrolled.set_max_content_height(380)
+        scrolled.set_propagate_natural_height(True)
+
+        list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for i, (path, gf) in enumerate(zip(self.paths, self.gfiles)):
+            list_box.append(self._build_card(i, path, gf))
+
+        scrolled.set_child(list_box)
+        root.append(scrolled)
+
+        win.set_child(root)
+        win.present()
+
+
+def resolve_paths(raw_paths: list[str]) -> list[str]:
+    """Normalize paths and skip missing entries with warnings."""
+    valid: list[str] = []
+    for raw in raw_paths:
+        abs_path = os.path.abspath(os.path.expanduser(raw))
+        if os.path.exists(abs_path):
+            valid.append(abs_path)
+        else:
+            print(f"dwm-drag: missing path skipped: {raw}", file=sys.stderr)
+    return valid
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Drag-and-drop or copy selected files.")
+    parser.add_argument("-k", "--keep", action="store_true", help="keep window open after drop")
+    parser.add_argument("-c", "--copy", action="store_true", help="copy text/uri-list to clipboard and exit")
+    parser.add_argument("files", nargs="+", metavar="FILE", help="files or directories to share")
+    args = parser.parse_args()
+
+    paths = resolve_paths(args.files)
+    if not paths:
+        print("dwm-drag: no valid files provided", file=sys.stderr)
+        return 1
+
+    if args.copy:
+        gfiles = [Gio.File.new_for_path(p) for p in paths]
+        return 0 if copy_uris_to_clipboard(gfiles) else 1
+
+    GLib.set_prgname("dwm-drag")
+    GLib.set_application_name("dwm-drag")
+    app = DragApp(paths, keep=args.keep)
+    return app.run(None)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
