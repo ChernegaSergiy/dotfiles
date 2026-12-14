@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
+#include <X11/XKBlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
@@ -32,12 +34,12 @@ static char col_on_accent[8] = "#11182e";
 static Display *dpy;
 static int screen;
 static int sw, sh, bh, lrpad;
+static int xkb_event_base = -1;
 static Window root, win;
 static Drw *drw;
 static Clr *scheme[2];
 static Atom atom_palette, atom_msg;
 static char hostname[64] = "linux";
-static char stext[256];
 static char msgtext[256];
 static volatile sig_atomic_t running = 1;
 
@@ -123,23 +125,93 @@ reload_palette(void)
 	apply_schemes();
 }
 
+static int
+read_battery(char *out, size_t cap)
+{
+	FILE *f;
+	int pct = -1;
+	char status[32] = "";
+	const char *icon;
+
+	f = fopen("/sys/class/power_supply/BAT0/capacity", "r");
+	if (!f)
+		return 0;
+	if (fscanf(f, "%d", &pct) != 1) {
+		fclose(f);
+		return 0;
+	}
+	fclose(f);
+
+	f = fopen("/sys/class/power_supply/BAT0/status", "r");
+	if (f) {
+		if (fscanf(f, "%31s", status) != 1)
+			status[0] = '\0';
+		fclose(f);
+	}
+
+	if (strcmp(status, "Charging") == 0)
+		icon = "\xef\x83\xa7"; /* U+F0E7 */
+	else if (pct >= 75)
+		icon = "\xef\x89\x80"; /* U+F240 */
+	else if (pct >= 50)
+		icon = "\xef\x89\x81"; /* U+F241 */
+	else if (pct >= 25)
+		icon = "\xef\x89\x82"; /* U+F242 */
+	else if (pct >= 10)
+		icon = "\xef\x89\x83"; /* U+F243 */
+	else
+		icon = "\xef\x89\x84"; /* U+F244 */
+
+	snprintf(out, cap, "%s %d%%", icon, pct);
+	return 1;
+}
+
+static const char *
+read_layout(void)
+{
+	XkbStateRec state;
+
+	if (XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && state.group == 1)
+		return "ua";
+	return "us";
+}
+
+static void
+build_status(char *out, size_t cap)
+{
+	char bat[32], tbuf[32];
+	time_t now = time(NULL);
+	struct tm *tm = localtime(&now);
+
+	if (tm)
+		strftime(tbuf, sizeof tbuf, "%d.%m  %H:%M", tm);
+	else
+		snprintf(tbuf, sizeof tbuf, "--.--  --:--");
+
+	if (read_battery(bat, sizeof bat))
+		snprintf(out, cap, "%s   \xef\x84\x9c %s   \xef\x80\x97 %s",
+			bat, read_layout(), tbuf);
+	else
+		snprintf(out, cap, "\xef\x84\x9c %s   \xef\x80\x97 %s",
+			read_layout(), tbuf);
+}
+
 static void
 drawbar(void)
 {
-	char badge[96];
+	char badge[96], status[128];
 	int x, w, tw = 0;
 
-	if (!gettextprop(root, XA_WM_NAME, stext, sizeof stext) || !stext[0])
-		stext[0] = '\0';
 	gettextprop(root, atom_msg, msgtext, sizeof msgtext);
+	build_status(status, sizeof status);
 
 	drw_setscheme(drw, scheme[SchemeNorm]);
-	if (stext[0]) {
-		tw = TEXTW(stext) - lrpad + 2;
-		drw_text(drw, sw - tw, 0, tw, bh, 0, stext, 0);
+	if (status[0]) {
+		tw = TEXTW(status) - lrpad / 2;
+		drw_text(drw, sw - tw, 0, tw, bh, 0, status, 0);
 	}
 
-	snprintf(badge, sizeof badge, "login  %s", hostname);
+	snprintf(badge, sizeof badge, "\xef\x80\xa3  %.63s", hostname);
 	w = TEXTW(badge);
 	drw_setscheme(drw, scheme[SchemeSel]);
 	x = drw_text(drw, 0, 0, w, bh, lrpad / 2, badge, 0);
@@ -175,6 +247,9 @@ main(void)
 
 	if (!(dpy = XOpenDisplay(NULL)))
 		die("dwm-greeter-bar: cannot open display");
+
+	XkbQueryExtension(dpy, NULL, &xkb_event_base, NULL, NULL, NULL);
+	XkbSelectEvents(dpy, XkbUseCoreKbd, XkbStateNotifyMask, XkbStateNotifyMask);
 
 	screen = DefaultScreen(dpy);
 	sw = DisplayWidth(dpy, screen);
@@ -213,23 +288,33 @@ main(void)
 	pfd.events = POLLIN;
 
 	while (running) {
+		int dirty = 0;
+
 		while (XPending(dpy)) {
 			XNextEvent(dpy, &ev);
 			if (ev.type == Expose && ev.xexpose.count == 0) {
-				drawbar();
+				dirty = 1;
 			} else if (ev.type == PropertyNotify && ev.xproperty.window == root) {
 				if (ev.xproperty.atom == atom_palette) {
 					reload_palette();
-					drawbar();
-				} else if (ev.xproperty.atom == XA_WM_NAME ||
-				           ev.xproperty.atom == atom_msg) {
-					drawbar();
+					dirty = 1;
+				} else if (ev.xproperty.atom == atom_msg) {
+					dirty = 1;
 				}
+			} else if (xkb_event_base >= 0 && ev.type == xkb_event_base) {
+				dirty = 1;
 			}
+		}
+		if (dirty) {
+			drawbar();
+			XFlush(dpy);
 		}
 		if (!running)
 			break;
-		poll(&pfd, 1, 250);
+		if (poll(&pfd, 1, 1000) == 0) {
+			drawbar();
+			XFlush(dpy);
+		}
 	}
 
 	drw_scm_free(drw, scheme[SchemeNorm], 3);

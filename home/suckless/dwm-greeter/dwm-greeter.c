@@ -76,7 +76,6 @@ static char status_msg[256];
 static int preview_mode = 0;
 static const char *backgrounds_override = NULL;
 static pid_t bar_pid = -1;
-static pid_t slstatus_pid = -1;
 
 static void
 copy_trunc(char *dst, size_t cap, const char *src)
@@ -118,11 +117,6 @@ stop_children(void)
 		kill(bar_pid, SIGTERM);
 		waitpid(bar_pid, NULL, 0);
 		bar_pid = -1;
-	}
-	if (slstatus_pid > 0) {
-		kill(slstatus_pid, SIGTERM);
-		waitpid(slstatus_pid, NULL, 0);
-		slstatus_pid = -1;
 	}
 }
 
@@ -1155,14 +1149,9 @@ main(int argc, char **argv)
 
 	if (!preview_mode) {
 		char *xkb[] = { "setxkbmap", "-layout", "us,ua", "-option", "grp:win_space_toggle", NULL };
-		const char *sl_bin = pick_bin("/usr/local/bin/slstatus", "/usr/bin/slstatus", "slstatus");
-		char *sl[] = { (char *)sl_bin, NULL };
 		run_wait(xkb);
-		slstatus_pid = spawn_bg(sl);
-		start_bar();
-	} else {
-		start_bar();
 	}
+	start_bar();
 
 	for (;;) {
 		char items[4096], sel[512], prompt[300];
