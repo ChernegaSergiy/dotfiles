@@ -88,6 +88,10 @@ apply() {
     feh --no-fehbg --bg-fill "$backgrounds/$1.png"
     xprop -root -f _DWM_PALETTE 8u -set _DWM_PALETTE \
         "$DWM_BG $DWM_FG $DWM_BORDER $DWM_ACCENT $DWM_ON_ACCENT $DWM_ST_BG $DWM_ST_FG"
+    if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+        dbus-update-activation-environment --systemd \
+            DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG
+    fi
     restart_dunst
     recolor_terminals
 }

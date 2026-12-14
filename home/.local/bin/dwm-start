@@ -19,6 +19,18 @@ set -a
 set +a
 feh --no-fehbg --bg-fill "$backgrounds/$wallpaper.png"
 
+# export X11, PATH and theme environment to DBus and systemd user services
+# (required for yazi-fm1, xdg-desktop-portal and Flatpak/DBus-activated apps)
+export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-x11}"
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-dwm}"
+export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-dwm}"
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    dbus-update-activation-environment --systemd \
+        DISPLAY XAUTHORITY PATH \
+        XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP \
+        DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG
+fi
+
 # compositor (optional)
 if command -v picom >/dev/null 2>&1; then
     picom --config "$HOME/.config/picom/picom.conf" &
