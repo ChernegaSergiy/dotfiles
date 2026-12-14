@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Yazi
+GenericName=File Manager
+Comment=Blazing fast terminal file manager
+Exec=st -e yazi %f
+Icon=system-file-manager
+Terminal=false
+Type=Application
+MimeType=inode/directory;
+Categories=Utility;Core;System;FileTools;FileManager;
