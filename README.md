@@ -14,12 +14,12 @@ The `home/` directory mirrors the layout of your home directory. Each component 
 
 ## Restore the setup
 
-For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, and the X11 development headers specified in each component’s `config.mk`.
+For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, `pkg-config`, the X11 development headers specified in each component’s `config.mk`, and the GTK 4 development headers for `dwm-drag`.
 
 ```sh
 make -C ~/suckless/dwm
 install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm-tray
-for app in dmenu st slstatus; do
+for app in dmenu st slstatus dwm-drag; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
 make -C ~/suckless/slock
@@ -123,7 +123,7 @@ The configuration also loads NVM and the system command-not-found handler when a
 
 Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `keymap.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
 
-`yazi.toml` opens images with `feh` and PDFs with `papers`. `keymap.toml` binds `Ctrl+N` to open selected files in `dwm-drag` (a floating GTK4 drag-and-drop palette styled with the active dwm palette, requiring PyGObject GTK 4) and `Ctrl+Y` to copy them to the X11 clipboard as `text/uri-list` via `xclip`. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
+`yazi.toml` opens images with `feh` and PDFs with `papers`. `keymap.toml` binds `Ctrl+N` to open selected files in `dwm-drag` (a floating GTK 4 drag-and-drop palette styled with the active dwm palette, built from `home/suckless/dwm-drag/`) and `Ctrl+Y` to copy them to the X11 clipboard as `text/uri-list` via `xclip`. Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
 
 ## Wallpaper
 
