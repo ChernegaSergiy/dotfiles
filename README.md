@@ -28,6 +28,8 @@ for app in dmenu st slstatus yazi-fm1; do
 done
 make -C ~/suckless/slock
 sudo make -C ~/suckless/slock install
+make -C ~/suckless/dwm-greeter
+sudo make -C ~/suckless/dwm-greeter install
 ```
 
 Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/` to register the session with your display manager. The entry launches `~/.local/bin/dwm-start` from the home directory of the user signing in. Check that the network interface and battery names in `slstatus/config.h` match your hardware.
@@ -40,7 +42,7 @@ sudo install -Dm644 system/etc/X11/xorg.conf.d/30-touchpad.conf /etc/X11/xorg.co
 
 ## Session components
 
-The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals, and cmd-polkit-agent with the `dwm-askpass` prompt, which needs `jq`. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
+The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals (`home/.config/xdg-desktop-portal/portals.conf` sets `default=gtk`), and cmd-polkit-agent with the `dwm-askpass` prompt, which needs `jq`. `dwm-start` also exports `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_*`, and the active `DWM_*` palette to DBus and `systemd --user` via `dbus-update-activation-environment --systemd`. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
 
 The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts use maim and xclip.
 
@@ -134,6 +136,12 @@ Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init
 At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar, borders and tray, Dunst, the password prompt, and open st terminals; new dmenu and st windows use the new colors. This requires `xprop`.
 
 Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper summer-harbor` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
+
+## Greeter
+
+`home/suckless/dwm-greeter/` is a pure-C `greetd` greeter built with `dwm`'s `drw.c`. It renders a top status bar (`hostname`, battery, XKB layout, clock) and a filterable bottom dropdown menu covering discovered X11/Wayland sessions, custom commands, user/theme selection, and `reboot`/`poweroff`, with invisible password entry and a `--preview` mode.
+
+To run it with `greetd`, install `dwm-greeter` and `dwm-xinit` (`sudo make -C ~/suckless/dwm-greeter install`; `dwm-xinit` avoids `startx` SELinux domain transitions under `greetd`), copy `.png`/`.theme` backgrounds to `/usr/local/share/dwm-greeter/backgrounds/` (and JetBrainsMono Nerd Font Mono to `/usr/local/share/fonts/`), and configure `/etc/greetd/config.toml` with `command = "/usr/local/bin/dwm-xinit /usr/local/bin/dwm-greeter"`.
 
 ## Contributing
 
