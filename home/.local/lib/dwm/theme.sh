@@ -2,8 +2,8 @@
 #
 # theme.sh - find and load the session palette.
 #
-# Sourced with "." by dwm-start and dwm-wallpaper, so that the colors land in
-# the environment of the calling shell.
+# Sourced with "." by dwm-start, dwm-wallpaper and dwm-askpass, so that the
+# colors land in the environment of the calling shell.
 #
 # A theme is NAME.png plus NAME.theme in ~/.local/share/backgrounds.
 
