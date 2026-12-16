@@ -214,7 +214,7 @@ write_full(int fd, const void *buf, size_t len)
 	size_t off = 0;
 
 	while (off < len) {
-		ssize_t w = write(fd, p + off, len - off);
+		ssize_t w = send(fd, p + off, len - off, MSG_NOSIGNAL);
 		if (w < 0) {
 			if (errno == EINTR)
 				continue;
@@ -288,6 +288,20 @@ greetd_cancel(int fd)
 	greetd_rpc(fd, "{\"type\":\"cancel_session\"}", resp, sizeof resp);
 }
 
+/* A failed RPC can leave a partial frame on the original stream. */
+static void
+greetd_cancel_after_ipc_error(int fd)
+{
+	int cleanup_fd;
+
+	shutdown(fd, SHUT_RDWR);
+	cleanup_fd = greetd_connect();
+	if (cleanup_fd >= 0) {
+		greetd_cancel(cleanup_fd);
+		close(cleanup_fd);
+	}
+}
+
 int
 greetd_start_request(const char *const *argv, const char *const *env,
 	char *out, size_t cap)
@@ -327,9 +341,14 @@ greetd_authenticate(int fd, const char *user, const char *password,
 
 	if (json_append_raw(req, sizeof req, &pos, "{\"type\":\"create_session\",\"username\":") < 0 ||
 	    json_append_str(req, sizeof req, &pos, user) < 0 ||
-	    json_append_raw(req, sizeof req, &pos, "}") < 0 ||
-	    greetd_rpc(fd, req, resp, sizeof resp) < 0) {
+	    json_append_raw(req, sizeof req, &pos, "}") < 0) {
 		snprintf(err, errcap, "greetd IPC error");
+		return -1;
+	}
+
+	if (greetd_rpc(fd, req, resp, sizeof resp) < 0) {
+		snprintf(err, errcap, "greetd IPC error");
+		greetd_cancel_after_ipc_error(fd);
 		return -1;
 	}
 
@@ -382,6 +401,7 @@ greetd_authenticate(int fd, const char *user, const char *password,
 		explicit_bzero(req, sizeof req);
 		if (rc < 0) {
 			snprintf(err, errcap, "greetd IPC error");
+			greetd_cancel_after_ipc_error(fd);
 			return -1;
 		}
 	}
@@ -405,10 +425,14 @@ greetd_login(const char *user, const char *password,
 	if (greetd_authenticate(fd, user, password, notify, err, errcap) < 0)
 		goto out;
 
-	if (greetd_start_request(argv, env, req, sizeof req) < 0 ||
-	    greetd_rpc(fd, req, resp, sizeof resp) < 0) {
+	if (greetd_start_request(argv, env, req, sizeof req) < 0) {
 		snprintf(err, errcap, "failed to start session");
 		greetd_cancel(fd);
+		goto out;
+	}
+	if (greetd_rpc(fd, req, resp, sizeof resp) < 0) {
+		snprintf(err, errcap, "failed to start session");
+		greetd_cancel_after_ipc_error(fd);
 		goto out;
 	}
 	if (json_get_str(resp, "type", rtype, sizeof rtype) != 0 ||
@@ -417,6 +441,7 @@ greetd_login(const char *user, const char *password,
 			snprintf(err, errcap, "Start failed: %.239s", desc);
 		else
 			snprintf(err, errcap, "Start failed");
+		greetd_cancel(fd);
 		goto out;
 	}
 	ret = 0;

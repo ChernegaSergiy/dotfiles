@@ -11,8 +11,8 @@ int greetd_start_request(const char *const *argv, const char *const *env,
 
 /*
  * Authenticate user with password and start argv with env. Returns 0 on
- * success. On failure returns -1, leaves no session behind and stores a
- * message for the user in err.
+ * success. On failure returns -1 and stores a message for the user in err.
+ * Cancellation is best effort if communication with greetd fails.
  */
 int greetd_login(const char *user, const char *password,
 	const char *const *argv, const char *const *env,
