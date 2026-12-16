@@ -99,8 +99,9 @@ split_exec(const char *raw, char args[][256], int max_args)
 				while (*p && *p != q) {
 					if (*p == '\\' && q == '"' && p[1])
 						p++;
-					if (t + 1 < sizeof tok)
-						tok[t++] = *p;
+					if (t + 1 >= sizeof tok)
+						return -1;
+					tok[t++] = *p;
 					p++;
 				}
 				if (*p == q)
