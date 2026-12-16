@@ -64,6 +64,14 @@ static const char unknown_str[] = "n/a";
  * wifi_essid          WiFi ESSID                      interface name (wlan0)
  * wifi_perc           WiFi signal in percent          interface name (wlan0)
  */
+static const char *
+battery_icon(const char *bat)
+{
+	const char *state = battery_state(bat);
+
+	return state && state[0] == '+' ? "󰂄" : "󰁹";
+}
+
 static const struct arg args[] = {
 	/* function       format           argument */
 	{ netspeed_rx,    " ↓%sB/s ",    "wlo1" },
@@ -71,7 +79,8 @@ static const struct arg args[] = {
 	{ cpu_perc,       " CPU: %s%% • ", NULL },
 	{ ram_used,       "󰍛 RAM: %s/",     "G" },
 	{ ram_total,      "%s • ",           "G" },
-	{ battery_state,  " BAT %s",       "BAT0" },
+	{ battery_icon,   "%s BAT ",        "BAT0" },
+	{ battery_state,  "%s",             "BAT0" },
 	{ battery_perc,   "%s%% • ",       "BAT0" },
 	{ keymap,         " %s • ",       NULL },
 	{ datetime,       " %s",            "%d.%m  %H:%M" },
