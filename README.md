@@ -23,7 +23,7 @@ For a new account, copy the contents of `home/` into your home directory, preser
 ```sh
 make -C ~/suckless/dwm
 install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm
-for app in dmenu st slstatus yazi-fm1; do
+for app in dmenu dwm-calendar st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
 make -C ~/suckless/slock
@@ -110,6 +110,7 @@ Screenshots are saved to `~/Pictures` and copied to the clipboard.
 | `Alt` + left / right click on a tag | Move the window to the tag / add or remove the tag |
 | Left / right click on the layout symbol | Previous layout / monocle layout |
 | Middle click on the window title | Move the window to the master area |
+| Left click on the status text | Open the calendar |
 | Middle click on the status text | Open a terminal |
 
 ## Shell
@@ -136,6 +137,8 @@ Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init
 At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar and borders, Dunst (through `dwm-theme-dunst`), the password prompt, and open st terminals (through `dwm-theme-st`); new dmenu and st windows use the new colors. A theme file supplies the terminal ANSI palette as `ST_0` through `ST_15`, and st reads that file directly. This requires `xprop`. If the wallpaper cannot be set, the previous theme stays current. `dwm-start` applies the login theme with the same command.
 
 Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper pastel-indigo` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
+
+`home/suckless/dwm-calendar/` is a month calendar built with `drw.c` that drops down below the bar in the current theme colors. Left and right arrows (or the scroll wheel) change the month, up and down change the year, `Home` returns to today, and `Escape`, `q` or a click outside closes it.
 
 ## Greeter
 
