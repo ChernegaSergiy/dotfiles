@@ -29,7 +29,6 @@
 #define BACKGROUNDS_SYS "/usr/local/share/dwm-greeter/backgrounds"
 #define STATE_SYS       "/var/lib/greetd/dwm-greeter-state"
 #define STATE_PREVIEW   "/tmp/dwm-greeter-state"
-#define FONT_SPEC       "JetBrainsMono Nerd Font Mono:size=10"
 
 #define MAX_SESSIONS 32
 #define MAX_THEMES   32
@@ -750,7 +749,11 @@ authenticate_and_start(const Session *sess, const char *custom, const char *pass
 static void
 ui_init(void)
 {
-	static const char *fonts[] = { FONT_SPEC, "monospace:size=10" };
+	static const char *fonts[] = {
+		"JetBrains Mono:size=10",
+		"Symbols Nerd Font:size=13",
+		"monospace:size=10",
+	};
 	XSetWindowAttributes swa;
 	int i, fh, max_menu_h, init_menu_h, init_nvis;
 	struct timespec ts = { .tv_sec = 0, .tv_nsec = 10000000L };
