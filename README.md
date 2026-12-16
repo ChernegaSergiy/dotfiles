@@ -2,7 +2,7 @@
 
 [![License: CSSM Unlimited License v2.0](https://img.shields.io/badge/License-CSSM%20Unlimited%20License%20v2.0-blue.svg?logo=opensourceinitiative)](LICENSE)
 
-The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray, and the st build includes ring-buffer scrollback and SIXEL graphics support.
+The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The st build includes ring-buffer scrollback and SIXEL graphics support.
 
 ## Screenshots
 
@@ -22,7 +22,7 @@ For a new account, copy the contents of `home/` into your home directory, preser
 
 ```sh
 make -C ~/suckless/dwm
-install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm-tray
+install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm
 for app in dmenu st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
@@ -133,7 +133,7 @@ Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init
 
 ## Wallpaper
 
-At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar, borders and tray, Dunst (through `dwm-theme-dunst`), the password prompt, and open st terminals (through `dwm-theme-st`); new dmenu and st windows use the new colors. A theme file supplies the terminal ANSI palette as `ST_0` through `ST_15`, and st reads that file directly. This requires `xprop`. If the wallpaper cannot be set, the previous theme stays current. `dwm-start` applies the login theme with the same command.
+At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar and borders, Dunst (through `dwm-theme-dunst`), the password prompt, and open st terminals (through `dwm-theme-st`); new dmenu and st windows use the new colors. A theme file supplies the terminal ANSI palette as `ST_0` through `ST_15`, and st reads that file directly. This requires `xprop`. If the wallpaper cannot be set, the previous theme stays current. `dwm-start` applies the login theme with the same command.
 
 Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper summer-harbor` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
 
