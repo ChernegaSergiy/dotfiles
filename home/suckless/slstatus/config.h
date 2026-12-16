@@ -82,5 +82,5 @@ static const struct arg args[] = {
 	{ battery_icon,   "%s ",        "BAT0" },
 	{ battery_perc,   "%s%% • ",       "BAT0" },
 	{ keymap,         " %s • ",       NULL },
-	{ datetime,       "%s",               "󰃮 %a, %b %e • 󰥔 %H:%M" },
+	{ datetime,       "%s ",              "󰃮 %a, %b %e • 󰥔 %H:%M" },
 };
