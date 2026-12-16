@@ -2,6 +2,7 @@ DWM_BG='#edf0f5' DWM_FG='#2e3440' DWM_BORDER='#b8c1d1'
 DWM_ST_BG='#fbfcff' DWM_ST_FG='#1c2033'
 DWM_ACCENT='#6c7eb2' DWM_ON_ACCENT='#f7f9fc'
 DUNST_FRAME='#7e8ba8' DUNST_FG='#2c3242' DUNST_CRITICAL_FG='#b53c52'
+GREETER_ERROR='#b53c52'
 # ANSI colors for a light terminal. st and dwm-theme-st read these.
 ST_0='#1c2033' ST_1='#d20f39' ST_2='#137a1f' ST_3='#9c5700'
 ST_4='#1a56db' ST_5='#9326c4' ST_6='#007780' ST_7='#444c63'
