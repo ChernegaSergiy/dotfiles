@@ -7,3 +7,5 @@
 
 void die(const char *fmt, ...);
 void *ecalloc(size_t nmemb, size_t size);
+void copy_trunc(char *dst, size_t cap, const char *src);
+void strip_newline(char *s);

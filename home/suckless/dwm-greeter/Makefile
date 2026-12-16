@@ -13,13 +13,14 @@ all: dwm-greeter
 .c.o:
 	${CC} -c ${CFLAGS} $<
 
-OBJ = dwm-greeter.o drw.o greetd.o util.o
+OBJ = dwm-greeter.o drw.o greetd.o session.o util.o
 
 dwm-greeter: ${OBJ}
 	${CC} -o $@ ${OBJ} ${LDFLAGS}
 
-dwm-greeter.o: dwm-greeter.c drw.h greetd.h util.h
+dwm-greeter.o: dwm-greeter.c drw.h greetd.h session.h util.h
 greetd.o: greetd.c greetd.h
+session.o: session.c session.h util.h
 drw.o: drw.c drw.h util.h
 util.o: util.c util.h
 
