@@ -1,5 +1,6 @@
 /* See LICENSE file for copyright and license details. */
 #include <errno.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/un.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #include "greetd.h"
@@ -244,7 +246,7 @@ read_full(int fd, void *buf, size_t len)
 }
 
 static int
-greetd_connect(void)
+greetd_connect(int flags)
 {
 	const char *sock_path = getenv("GREETD_SOCK");
 	struct sockaddr_un sa;
@@ -252,7 +254,7 @@ greetd_connect(void)
 
 	if (!sock_path || strlen(sock_path) >= sizeof sa.sun_path)
 		return -1;
-	if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0)
+	if ((fd = socket(AF_UNIX, SOCK_STREAM | flags, 0)) < 0)
 		return -1;
 	memset(&sa, 0, sizeof sa);
 	sa.sun_family = AF_UNIX;
@@ -283,9 +285,18 @@ greetd_rpc(int fd, const char *req, char *resp, size_t cap)
 static void
 greetd_cancel(int fd)
 {
-	char resp[4096];
+	char req[] = "{\"type\":\"cancel_session\"}";
+	uint32_t len = sizeof req - 1;
+	struct iovec frame[] = {{&len, sizeof len}, {req, len}};
+	struct msghdr msg = {.msg_iov = frame, .msg_iovlen = 2};
+	struct pollfd reply = {.fd = fd, .events = POLLIN};
 
-	greetd_rpc(fd, "{\"type\":\"cancel_session\"}", resp, sizeof resp);
+	/* Best effort. The caller closes fd even if the frame is incomplete. */
+	if (sendmsg(fd, &msg, MSG_DONTWAIT | MSG_NOSIGNAL) ==
+	    (ssize_t)(sizeof len + len)) {
+		/* Once greetd starts replying it has processed the cancellation. */
+		(void)poll(&reply, 1, 250);
+	}
 }
 
 /* A failed RPC can leave a partial frame on the original stream. */
@@ -295,7 +306,7 @@ greetd_cancel_after_ipc_error(int fd)
 	int cleanup_fd;
 
 	shutdown(fd, SHUT_RDWR);
-	cleanup_fd = greetd_connect();
+	cleanup_fd = greetd_connect(SOCK_NONBLOCK);
 	if (cleanup_fd >= 0) {
 		greetd_cancel(cleanup_fd);
 		close(cleanup_fd);
@@ -418,7 +429,7 @@ greetd_login(const char *user, const char *password,
 	char req[4096], resp[4096], rtype[64], desc[256];
 	int fd, ret = -1;
 
-	if ((fd = greetd_connect()) < 0) {
+	if ((fd = greetd_connect(0)) < 0) {
 		snprintf(err, errcap, "greetd socket unavailable");
 		return -1;
 	}
