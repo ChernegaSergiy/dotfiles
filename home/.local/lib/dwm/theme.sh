@@ -17,9 +17,15 @@ theme_current_file="${XDG_CACHE_HOME:-$HOME/.cache}/dwm-wallpaper"
 # shellcheck disable=SC2034
 theme_vars="DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG"
 
-# Export the colors of theme $1. Fails if its palette cannot be read.
+# Export the colors of theme $1. Fails if its palette cannot be read or
+# parsed.
 theme_load() {
     [ -r "$theme_dir/$1.theme" ] || return 1
+    # parse in a subshell, so a malformed palette can neither abort this
+    # shell (POSIX sh exits on a special builtin error) nor load partially
+    # while reporting success
+    # shellcheck source=/dev/null
+    ( . "$theme_dir/$1.theme" ) || return 1
     set -a
     # shellcheck source=/dev/null
     . "$theme_dir/$1.theme"
