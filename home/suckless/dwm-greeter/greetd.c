@@ -72,6 +72,73 @@ json_append_raw(char *dst, size_t cap, size_t *pos, const char *s)
 	return 0;
 }
 
+/* value of a hex digit, or -1 */
+static int
+hexval(int c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
+/* Read the four hex digits of a \uXXXX escape at *pp and store the UTF-8
+ * encoding of the code point at *o; surrogate pairs are combined and a lone
+ * surrogate becomes U+FFFD. Returns -1 on a malformed escape. */
+static int
+json_read_unicode(const char **pp, char *out, size_t cap, size_t *o)
+{
+	const char *p = *pp;
+	unsigned char u[4];
+	unsigned cp = 0;
+	int i, d, n = 0;
+
+	for (i = 0; i < 4; i++) {
+		if ((d = hexval(p[i])) < 0)
+			return -1;
+		cp = cp * 16 + (unsigned)d;
+	}
+	p += 4;
+	if (cp >= 0xD800 && cp <= 0xDBFF && p[0] == '\\' && p[1] == 'u') {
+		unsigned lo = 0;
+
+		for (i = 0; i < 4; i++) {
+			if ((d = hexval(p[2 + i])) < 0)
+				break;
+			lo = lo * 16 + (unsigned)d;
+		}
+		if (lo >= 0xDC00 && lo <= 0xDFFF) {
+			cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+			p += 6;
+		}
+	}
+	if (cp >= 0xD800 && cp <= 0xDFFF)
+		cp = 0xFFFD;
+	if (cp < 0x80) {
+		u[n++] = cp;
+	} else if (cp < 0x800) {
+		u[n++] = 0xC0 | (cp >> 6);
+		u[n++] = 0x80 | (cp & 0x3F);
+	} else if (cp < 0x10000) {
+		u[n++] = 0xE0 | (cp >> 12);
+		u[n++] = 0x80 | ((cp >> 6) & 0x3F);
+		u[n++] = 0x80 | (cp & 0x3F);
+	} else {
+		u[n++] = 0xF0 | (cp >> 18);
+		u[n++] = 0x80 | ((cp >> 12) & 0x3F);
+		u[n++] = 0x80 | ((cp >> 6) & 0x3F);
+		u[n++] = 0x80 | (cp & 0x3F);
+	}
+	for (i = 0; i < n; i++)
+		if (out && *o + 1 < cap)
+			out[(*o)++] = u[i];
+	*pp = p;
+	return 0;
+}
+
 static int
 json_read_string(const char **pp, char *out, size_t cap)
 {
@@ -89,9 +156,15 @@ json_read_string(const char **pp, char *out, size_t cap)
 			case '"':  ch = '"'; break;
 			case '\\': ch = '\\'; break;
 			case '/':  ch = '/'; break;
+			case 'b':  ch = '\b'; break;
+			case 'f':  ch = '\f'; break;
 			case 'n':  ch = '\n'; break;
 			case 'r':  ch = '\r'; break;
 			case 't':  ch = '\t'; break;
+			case 'u':
+				if (json_read_unicode(&p, out, cap, &o) < 0)
+					return -1;
+				continue;
 			default:   ch = (unsigned char)esc; break;
 			}
 		}
