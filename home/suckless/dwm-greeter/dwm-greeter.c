@@ -346,17 +346,9 @@ read_battery(char *out, size_t cap)
 	}
 
 	if (strcmp(st, "Charging") == 0)
-		icon = "\xef\x83\xa7";
-	else if (pct >= 75)
-		icon = "\xef\x89\x80";
-	else if (pct >= 50)
-		icon = "\xef\x89\x81";
-	else if (pct >= 25)
-		icon = "\xef\x89\x82";
-	else if (pct >= 10)
-		icon = "\xef\x89\x83";
+		icon = "\xf3\xb0\x82\x84";
 	else
-		icon = "\xef\x89\x84";
+		icon = "\xf3\xb0\x81\xb9";
 
 	snprintf(out, cap, "%s %d%%", icon, pct);
 	return 1;
@@ -423,9 +415,11 @@ draw_bar(void)
 	now = time(NULL);
 	tm = localtime(&now);
 	if (tm)
-		strftime(date_s, sizeof date_s, "\xef\x80\x97 %d.%m  %H:%M", tm);
+		strftime(date_s, sizeof date_s,
+			"\xf3\xb0\x83\xae %a, %b %e \xe2\x80\xa2 \xf3\xb0\xa5\x94 %H:%M", tm);
 	else
-		copy_trunc(date_s, sizeof date_s, "\xef\x80\x97 --.--  --:--");
+		copy_trunc(date_s, sizeof date_s,
+			"\xf3\xb0\x83\xae --- \xe2\x80\xa2 \xf3\xb0\xa5\x94 --:--");
 	read_layout(kbd_s, sizeof kbd_s);
 	read_battery(bat_s, sizeof bat_s);
 
