@@ -9,15 +9,13 @@
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH:/var/lib/flatpak/exports/bin:$HOME/.local/share/flatpak/exports/bin"
 
 # theme: fall back to Summer Harbor if none can be picked
-backgrounds="$HOME/.local/share/backgrounds"
+# shellcheck source=../lib/dwm/theme.sh
+. "$HOME/.local/lib/dwm/theme.sh"
 wallpaper=$(dwm-wallpaper pick)
 wallpaper=${wallpaper:-summer-harbor}
 # export the palette for dwm, st and dmenu
-set -a
-# shellcheck source=/dev/null
-. "$backgrounds/$wallpaper.theme"
-set +a
-feh --no-fehbg --bg-fill "$backgrounds/$wallpaper.png"
+theme_load "$wallpaper"
+feh --no-fehbg --bg-fill "$theme_dir/$wallpaper.png"
 
 # export X11, PATH and theme environment to DBus and systemd user services
 # (required for yazi-fm1, xdg-desktop-portal and Flatpak/DBus-activated apps)
@@ -25,10 +23,11 @@ export XDG_SESSION_TYPE="${XDG_SESSION_TYPE:-x11}"
 export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-dwm}"
 export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-dwm}"
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
     dbus-update-activation-environment --systemd \
         DISPLAY XAUTHORITY PATH \
         XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP \
-        DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG
+        $theme_vars
 fi
 
 # compositor (optional)

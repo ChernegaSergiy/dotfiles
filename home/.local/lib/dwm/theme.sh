@@ -1,0 +1,24 @@
+# shellcheck shell=sh
+#
+# theme.sh - find and load the session palette.
+#
+# Sourced with "." by dwm-start and dwm-wallpaper, so that the colors land in
+# the environment of the calling shell.
+#
+# A theme is NAME.png plus NAME.theme in ~/.local/share/backgrounds.
+
+# theme files and the name of the current theme
+theme_dir="$HOME/.local/share/backgrounds"
+theme_current_file="${XDG_CACHE_HOME:-$HOME/.cache}/dwm-wallpaper"
+
+# colors that dwm, st, dmenu and D-Bus activated programs read
+theme_vars="DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG"
+
+# Export the colors of theme $1. Fails if its palette cannot be read.
+theme_load() {
+    [ -r "$theme_dir/$1.theme" ] || return 1
+    set -a
+    # shellcheck source=/dev/null
+    . "$theme_dir/$1.theme"
+    set +a
+}
