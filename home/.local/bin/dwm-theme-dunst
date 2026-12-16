@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# dwm-theme-dunst - restart Dunst with the session palette.
+#
+# Usage: dwm-theme-dunst
+#
+# The colors come from the environment: DWM_BG, DWM_FG, DWM_ACCENT,
+# DUNST_FRAME, DUNST_FG and DUNST_CRITICAL_FG, as set by a theme file.
+#
+# Exit status: 0 on success, 1 if Dunst cannot be restarted.
+#
+# Requires: dunst, pkill, setsid
+
+dunstrc="${XDG_CONFIG_HOME:-$HOME/.config}/dunst/dunstrc"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+conf="$cache/dunst-theme.conf"
+
+# The palette is appended to dunstrc, so it works with Dunst versions that
+# accept a single -conf.
+mkdir -p "$cache"
+{
+    cat "$dunstrc"
+    printf '\n[global]\n    highlight = "%s"\n' "$DWM_ACCENT"
+    printf '[urgency_low]\n    background = "%s"\n    foreground = "%s"\n    frame_color = "%s"\n' \
+        "$DWM_BG" "$DWM_FG" "$DUNST_FRAME"
+    printf '[urgency_normal]\n    background = "%s"\n    foreground = "%s"\n    frame_color = "%s"\n' \
+        "$DWM_BG" "$DUNST_FG" "$DUNST_FRAME"
+    printf '[urgency_critical]\n    background = "%s"\n    foreground = "%s"\n' \
+        "$DWM_BG" "$DUNST_CRITICAL_FG"
+} >"$conf"
+pkill -x dunst && sleep 0.2
+setsid -f dunst -conf "$conf" >/dev/null 2>&1

@@ -14,13 +14,11 @@
 # Environment:
 #   WALLPAPER_INTERVAL  seconds between switches in loop mode (default: 900)
 #
-# Requires: feh, xprop, dunst, pgrep, pkill, setsid, shuf
+# Requires: feh, xprop, dwm-theme-dunst, pgrep, shuf
 
 # shellcheck source=../lib/dwm/theme.sh
 . "$HOME/.local/lib/dwm/theme.sh"
 
-# Dunst configuration
-dunst_dir="${XDG_CONFIG_HOME:-$HOME/.config}/dunst"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 
 # Print a random complete theme, skipping the current one.
@@ -44,24 +42,6 @@ load() {
 remember() {
     mkdir -p "$cache"
     echo "$1" >"$theme_current_file"
-}
-
-# Restart Dunst with the loaded colors. The palette is appended to dunstrc,
-# so it works with Dunst versions that accept a single -conf.
-restart_dunst() {
-    conf="$cache/dunst-theme.conf"
-    {
-        cat "$dunst_dir/dunstrc"
-        printf '\n[global]\n    highlight = "%s"\n' "$DWM_ACCENT"
-        printf '[urgency_low]\n    background = "%s"\n    foreground = "%s"\n    frame_color = "%s"\n' \
-            "$DWM_BG" "$DWM_FG" "$DUNST_FRAME"
-        printf '[urgency_normal]\n    background = "%s"\n    foreground = "%s"\n    frame_color = "%s"\n' \
-            "$DWM_BG" "$DUNST_FG" "$DUNST_FRAME"
-        printf '[urgency_critical]\n    background = "%s"\n    foreground = "%s"\n' \
-            "$DWM_BG" "$DUNST_CRITICAL_FG"
-    } >"$conf"
-    pkill -x dunst && sleep 0.2
-    setsid -f dunst -conf "$conf" >/dev/null 2>&1
 }
 
 # Recolor open st terminals: OSC 10, 11 and 12 set the foreground,
@@ -98,14 +78,14 @@ apply() {
         # shellcheck disable=SC2086
         dbus-update-activation-environment --systemd $theme_vars
     fi
-    restart_dunst
+    dwm-theme-dunst
     recolor_terminals
 }
 
 # command line
 case ${1-} in
     pick) pick ;;
-    dunst) load "$2" && remember "$2" && restart_dunst ;;
+    dunst) load "$2" && remember "$2" && dwm-theme-dunst ;;
     loop)
         while sleep "${WALLPAPER_INTERVAL:-900}"; do
             n=$(pick)
