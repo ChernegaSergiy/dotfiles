@@ -350,7 +350,7 @@ read_battery(char *out, size_t cap)
 	else
 		icon = "\xf3\xb0\x81\xb9";
 
-	snprintf(out, cap, "%s %d%%", icon, pct);
+	snprintf(out, cap, "%s %d%% \xe2\x80\xa2 ", icon, pct);
 	return 1;
 }
 
@@ -361,9 +361,9 @@ read_layout(char *out, size_t cap)
 
 	memset(&state, 0, sizeof state);
 	if (XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && state.group == 1)
-		snprintf(out, cap, "\xef\x84\x9c ua");
+		snprintf(out, cap, "\xef\x84\x9c ua \xe2\x80\xa2 ");
 	else
-		snprintf(out, cap, "\xef\x84\x9c us");
+		snprintf(out, cap, "\xef\x84\x9c us \xe2\x80\xa2 ");
 }
 
 static void
@@ -396,7 +396,8 @@ draw_bar(void)
 	char host_s[80], bat_s[32] = "", kbd_s[32], date_s[64];
 	time_t now;
 	struct tm *tm;
-	int lw, rx, w;
+	const char *blocks[3];
+	int lw, rx, w, i;
 
 	if (!drw || !bar_win)
 		return;
@@ -416,31 +417,27 @@ draw_bar(void)
 	tm = localtime(&now);
 	if (tm)
 		strftime(date_s, sizeof date_s,
-			"\xf3\xb0\x83\xae %a, %b %e \xe2\x80\xa2 \xf3\xb0\xa5\x94 %H:%M", tm);
+			"\xf3\xb0\x83\xae %a, %b %e \xe2\x80\xa2 \xf3\xb0\xa5\x94 %H:%M ", tm);
 	else
 		copy_trunc(date_s, sizeof date_s,
-			"\xf3\xb0\x83\xae --- \xe2\x80\xa2 \xf3\xb0\xa5\x94 --:--");
+			"\xf3\xb0\x83\xae --- \xe2\x80\xa2 \xf3\xb0\xa5\x94 --:-- ");
 	read_layout(kbd_s, sizeof kbd_s);
 	read_battery(bat_s, sizeof bat_s);
 
-	rx = sw;
+	/* blocks end in a bullet, like the slstatus text in the dwm bar */
+	blocks[0] = date_s;
+	blocks[1] = kbd_s;
+	blocks[2] = bat_s;
+	rx = sw - 2; /* 2px right padding, as in dwm */
 	drw_setscheme(drw, scheme[SchemeNorm]);
-	w = (int)TEXTW(date_s);
-	if (rx - w >= lw) {
+	for (i = 0; i < 3; i++) {
+		if (!blocks[i][0])
+			continue;
+		w = (int)drw_fontset_getwidth(drw, blocks[i]);
+		if (rx - w < lw)
+			break;
 		rx -= w;
-		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), date_s, 0);
-	}
-	w = (int)TEXTW(kbd_s);
-	if (rx - w >= lw) {
-		rx -= w;
-		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), kbd_s, 0);
-	}
-	if (bat_s[0]) {
-		w = (int)TEXTW(bat_s);
-		if (rx - w >= lw) {
-			rx -= w;
-			drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), bat_s, 0);
-		}
+		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, 0, blocks[i], 0);
 	}
 
 	drw_map(drw, bar_win, 0, 0, (unsigned int)sw, (unsigned int)bh);
