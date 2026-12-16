@@ -110,6 +110,7 @@ typedef struct {
 	} ime;
 	Draw draw;
 	Visual *vis;
+	int depth; /* 32 if the window can be translucent */
 	XSetWindowAttributes attrs;
 	int scr;
 	int isfixed; /* is fixed geometry? */
@@ -146,6 +147,7 @@ typedef struct {
 	size_t collen;
 	Font font, bfont, ifont, ibfont;
 	GC gc;
+	Color bg; /* default background with alpha applied */
 } DC;
 
 static inline ushort sixd_to_16bit(int);
@@ -774,8 +776,7 @@ xresize(int col, int row)
 	win.th = row * win.ch;
 
 	XFreePixmap(xw.dpy, xw.buf);
-	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
-			DefaultDepth(xw.dpy, xw.scr));
+	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h, xw.depth);
 	XftDrawChange(xw.draw, xw.buf);
 	xclear(0, 0, win.w, win.h);
 
@@ -813,6 +814,28 @@ xloadcolor(int i, const char *name, Color *ncolor)
 	return XftColorAllocName(xw.dpy, xw.vis, xw.cmap, name, ncolor);
 }
 
+/* Derive the translucent default background; XRender colors are
+ * premultiplied, and so is the pixel of an ARGB visual. */
+static void
+xloadbg(void)
+{
+	XRenderColor *c;
+
+	dc.bg = dc.col[defaultbg];
+	if (xw.depth != 32)
+		return;
+
+	c = &dc.bg.color;
+	c->alpha = 0xffff * alpha;
+	c->red *= alpha;
+	c->green *= alpha;
+	c->blue *= alpha;
+	dc.bg.pixel = (unsigned long)(c->alpha >> 8) << 24
+		| (unsigned long)(c->red >> 8) << 16
+		| (unsigned long)(c->green >> 8) << 8
+		| (unsigned long)(c->blue >> 8);
+}
+
 void
 xloadcols(void)
 {
@@ -835,6 +858,7 @@ xloadcols(void)
 			else
 				die("could not allocate color %d\n", i);
 		}
+	xloadbg();
 	loaded = 1;
 }
 
@@ -864,6 +888,8 @@ xsetcolorname(int x, const char *name)
 
 	XftColorFree(xw.dpy, xw.vis, xw.cmap, &dc.col[x]);
 	dc.col[x] = ncolor;
+	if (x == defaultbg)
+		xloadbg();
 
 	return 0;
 }
@@ -875,7 +901,7 @@ void
 xclear(int x1, int y1, int x2, int y2)
 {
 	XftDrawRect(xw.draw,
-			&dc.col[IS_SET(MODE_REVERSE)? defaultfg : defaultbg],
+			IS_SET(MODE_REVERSE)? &dc.col[defaultfg] : &dc.bg,
 			x1, y1, x2-x1, y2-y1);
 }
 
@@ -1157,11 +1183,19 @@ xinit(int cols, int rows)
 	Window parent, root;
 	pid_t thispid = getpid();
 	XColor xmousefg, xmousebg;
+	XVisualInfo vinfo;
 
 	if (!(xw.dpy = XOpenDisplay(NULL)))
 		die("can't open display\n");
 	xw.scr = XDefaultScreen(xw.dpy);
-	xw.vis = XDefaultVisual(xw.dpy, xw.scr);
+	/* prefer an ARGB visual, so only the background can be translucent */
+	if (XMatchVisualInfo(xw.dpy, xw.scr, 32, TrueColor, &vinfo)) {
+		xw.vis = vinfo.visual;
+		xw.depth = 32;
+	} else {
+		xw.vis = XDefaultVisual(xw.dpy, xw.scr);
+		xw.depth = XDefaultDepth(xw.dpy, xw.scr);
+	}
 
 	/* font */
 	if (!FcInit())
@@ -1171,7 +1205,8 @@ xinit(int cols, int rows)
 	xloadfonts(usedfont, 0);
 
 	/* colors */
-	xw.cmap = XDefaultColormap(xw.dpy, xw.scr);
+	xw.cmap = XCreateColormap(xw.dpy, XRootWindow(xw.dpy, xw.scr),
+			xw.vis, AllocNone);
 	xloadcols();
 
 	/* adjust fixed window geometry */
@@ -1183,8 +1218,8 @@ xinit(int cols, int rows)
 		xw.t += DisplayHeight(xw.dpy, xw.scr) - win.h - 2;
 
 	/* Events */
-	xw.attrs.background_pixel = dc.col[defaultbg].pixel;
-	xw.attrs.border_pixel = dc.col[defaultbg].pixel;
+	xw.attrs.background_pixel = dc.bg.pixel;
+	xw.attrs.border_pixel = dc.bg.pixel;
 	xw.attrs.bit_gravity = NorthWestGravity;
 	xw.attrs.event_mask = FocusChangeMask | KeyPressMask | KeyReleaseMask
 		| ExposureMask | VisibilityChangeMask | StructureNotifyMask
@@ -1195,7 +1230,7 @@ xinit(int cols, int rows)
 	if (!(opt_embed && (parent = strtol(opt_embed, NULL, 0))))
 		parent = root;
 	xw.win = XCreateWindow(xw.dpy, root, xw.l, xw.t,
-			win.w, win.h, 0, XDefaultDepth(xw.dpy, xw.scr), InputOutput,
+			win.w, win.h, 0, xw.depth, InputOutput,
 			xw.vis, CWBackPixel | CWBorderPixel | CWBitGravity
 			| CWEventMask | CWColormap, &xw.attrs);
 	if (parent != root)
@@ -1205,9 +1240,8 @@ xinit(int cols, int rows)
 	gcvalues.graphics_exposures = False;
 	dc.gc = XCreateGC(xw.dpy, xw.win, GCGraphicsExposures,
 			&gcvalues);
-	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
-			DefaultDepth(xw.dpy, xw.scr));
-	XSetForeground(xw.dpy, dc.gc, dc.col[defaultbg].pixel);
+	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h, xw.depth);
+	XSetForeground(xw.dpy, dc.gc, dc.bg.pixel);
 	XFillRectangle(xw.dpy, xw.buf, dc.gc, 0, 0, win.w, win.h);
 
 	/* font spec buffer */
@@ -1505,7 +1539,8 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 		xclear(winx, winy + win.ch, winx + width, win.h);
 
 	/* Clean up the region we want to draw to. */
-	XftDrawRect(xw.draw, bg, winx, winy, width, win.ch);
+	XftDrawRect(xw.draw, bg == &dc.col[defaultbg]? &dc.bg : bg,
+			winx, winy, width, win.ch);
 
 	/* Set the clip region because Xft is sometimes dirty. */
 	r.x = 0;
@@ -1808,7 +1843,7 @@ xfinishdraw(void)
 		height = MAX(im->height * win.ch / im->ch, 1);
 		if (!im->pixmap) {
 			im->pixmap = (void *)XCreatePixmap(xw.dpy, xw.win, width, height,
-				DefaultDepth(xw.dpy, xw.scr));
+				xw.depth);
 			if (!im->pixmap)
 				continue;
 			if (win.cw == im->cw && win.ch == im->ch) {
@@ -1824,7 +1859,7 @@ xfinishdraw(void)
 					.bytes_per_line = im->width * 4,
 					.bitmap_unit = 32,
 					.bitmap_pad = 32,
-					.depth = 24
+					.depth = xw.depth
 				};
 				XPutImage(xw.dpy, (Drawable)im->pixmap, dc.gc, &ximage, 0, 0, 0, 0, width, height);
 				if (im->transparent)
@@ -1845,7 +1880,7 @@ xfinishdraw(void)
 					.bytes_per_line = width * 4,
 					.bitmap_unit = 32,
 					.bitmap_pad = 32,
-					.depth = 24
+					.depth = xw.depth
 				};
 				XPutImage(xw.dpy, (Drawable)im->pixmap, dc.gc, &ximage, 0, 0, 0, 0, width, height);
 				if (im->transparent)

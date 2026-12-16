@@ -96,6 +96,10 @@ char *termname = "st-256color";
  */
 unsigned int tabspaces = 8; /* must be > 0 */
 
+/* opacity of the default background (0.0 - 1.0); text, colored cells and
+ * images stay opaque. Needs a compositor. */
+static float alpha = 0.72;
+
 /* Terminal colors (16 first used in escape sequence).
  * Colors 0-15, the cursor and the default foreground and background are
  * filled from the current theme file before the first frame. */
