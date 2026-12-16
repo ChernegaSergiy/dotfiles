@@ -14,7 +14,7 @@
 # Environment:
 #   WALLPAPER_INTERVAL  seconds between switches in loop mode (default: 900)
 #
-# Requires: feh, xprop, dwm-theme-dunst, pgrep, shuf
+# Requires: feh, xprop, dwm-theme-dunst, dwm-theme-st, shuf
 
 # shellcheck source=../lib/dwm/theme.sh
 . "$HOME/.local/lib/dwm/theme.sh"
@@ -44,22 +44,6 @@ remember() {
     echo "$1" >"$theme_current_file"
 }
 
-# Recolor open st terminals: OSC 10, 11 and 12 set the foreground,
-# background and cursor colors.
-recolor_terminals() {
-    for st in $(pgrep -x st); do
-        for child in $(pgrep -P "$st"); do
-            tty=$(readlink "/proc/$child/fd/0")
-            case $tty in
-                /dev/pts/*)
-                    printf '\033]10;%s\007\033]11;%s\007\033]12;%s\007' \
-                        "$DWM_ST_FG" "$DWM_ST_BG" "$DWM_ACCENT" >"$tty"
-                    ;;
-            esac
-        done
-    done
-}
-
 # Switch to theme $1. dwm watches _DWM_PALETTE and recolors itself.
 apply() {
     load "$1" || {
@@ -79,7 +63,7 @@ apply() {
         dbus-update-activation-environment --systemd $theme_vars
     fi
     dwm-theme-dunst
-    recolor_terminals
+    dwm-theme-st
 }
 
 # command line
