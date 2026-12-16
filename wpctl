@@ -1,0 +1,10 @@
+#!/bin/sh
+# wpctl stand-in for the screenshot session: keeps the volume in a file
+f=/tmp/fakesys/volume
+v=$(cat $f 2>/dev/null || echo 0.40)
+eval "last=\${$#}"
+case "$1" in
+  set-volume) case "$last" in 5%+) v=$(echo "$v + 0.05" | bc);; 5%-) v=$(echo "$v - 0.05" | bc);; esac
+              [ "$(echo "$v > 1" | bc)" = 1 ] && v=1.00; echo $v > $f ;;
+  get-volume) echo "Volume: $v" ;;
+esac
