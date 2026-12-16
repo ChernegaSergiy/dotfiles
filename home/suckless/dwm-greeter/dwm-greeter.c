@@ -742,7 +742,7 @@ ui_init(void)
 {
 	static const char *fonts[] = {
 		"JetBrains Mono:size=10",
-		"Symbols Nerd Font:size=13",
+		"Symbols Nerd Font:size=10",
 		"monospace:size=10",
 	};
 	XSetWindowAttributes swa;
