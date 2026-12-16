@@ -286,6 +286,58 @@ static TrayIcon *icons;
 static Window tray;
 static Atom trayselection, trayopcode, embed, embedinfo;
 static int traywidth;
+static char trayname[8];
+static Clr trayclr;
+static int trayclrset;
+
+/* Symbolic tray icons are white. On a light bar the tray takes the bar
+ * foreground so they stay visible; a dark bar keeps its own background. */
+static const char *
+trayclrname(void)
+{
+	const char *bg = colors[SchemeNorm][ColBg];
+	unsigned int r, g, b;
+
+	if (bg && sscanf(bg, "#%02x%02x%02x", &r, &g, &b) == 3
+	&& (r * 54 + g * 183 + b * 19) / 256 > 160
+	&& colors[SchemeNorm][ColFg])
+		return colors[SchemeNorm][ColFg];
+	return bg;
+}
+
+static void
+colortrayicon(Window win)
+{
+	if (!trayclrset)
+		return;
+	XSetWindowBackground(dpy, win, trayclr.pixel);
+	XSetWindowBackgroundPixmap(dpy, win, ParentRelative);
+	XClearWindow(dpy, win);
+}
+
+static void
+applytraycolor(void)
+{
+	TrayIcon *i;
+	const char *name;
+
+	if (!tray)
+		return;
+	name = trayclrname();
+	if (!name)
+		return;
+	if (!trayclrset || strcmp(name, trayname)) {
+		if (trayclrset)
+			drw_clr_free(drw, &trayclr);
+		drw_clr_create(drw, &trayclr, name);
+		trayclrset = 1;
+		snprintf(trayname, sizeof trayname, "%s", name);
+	}
+	XSetWindowBackground(dpy, tray, trayclr.pixel);
+	XClearWindow(dpy, tray);
+	for (i = icons; i; i = i->next)
+		colortrayicon(i->win);
+}
 
 static TrayIcon *
 trayicon(Window win)
@@ -336,9 +388,10 @@ maptrayicon(TrayIcon *i)
 		i->mapped = ((unsigned long *)data)[1] & 1;
 	if (data)
 		XFree(data);
-	if (i->mapped)
+	if (i->mapped) {
+		colortrayicon(i->win);
 		XMapWindow(dpy, i->win);
-	else
+	} else
 		XUnmapWindow(dpy, i->win);
 	layouttray();
 }
@@ -387,6 +440,7 @@ inittray(void)
 	}
 	traymessage(root, XInternAtom(dpy, "MANAGER", False), StructureNotifyMask,
 		stamp.xproperty.time, trayselection, tray, 0);
+	applytraycolor();
 }
 
 static void
@@ -1456,7 +1510,6 @@ reloadpalette(void)
 	int off = 0, len;
 	Monitor *m;
 	Client *c;
-	TrayIcon *t;
 
 	if (!gettextprop(root, XInternAtom(dpy, "_DWM_PALETTE", False), text, sizeof text))
 		return;
@@ -1486,12 +1539,7 @@ reloadpalette(void)
 		for (c = m->clients; c; c = c->next)
 			XSetWindowBorder(dpy, c->win,
 				scheme[c == selmon->sel ? SchemeSel : SchemeNorm][ColBorder].pixel);
-	if (tray) {
-		XSetWindowBackground(dpy, tray, scheme[SchemeNorm][ColBg].pixel);
-		XClearWindow(dpy, tray);
-		for (t = icons; t; t = t->next)
-			XClearArea(dpy, t->win, 0, 0, 0, 0, True);
-	}
+	applytraycolor();
 	drawbars();
 }
 
