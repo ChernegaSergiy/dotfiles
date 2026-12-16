@@ -13,13 +13,21 @@
 theme_dir="$HOME/.local/share/backgrounds"
 theme_current_file="${XDG_CACHE_HOME:-$HOME/.cache}/dwm-wallpaper"
 
-# colors that dwm, st, dmenu and D-Bus activated programs read
+# colors that dwm, st, dmenu and D-Bus activated programs read.
+# ST_0..ST_15 are the terminal ANSI palette from the theme file.
 # shellcheck disable=SC2034
-theme_vars="DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG"
+theme_vars="DWM_BG DWM_FG DWM_BORDER DWM_ACCENT DWM_ON_ACCENT DWM_ST_BG DWM_ST_FG \
+ST_0 ST_1 ST_2 ST_3 ST_4 ST_5 ST_6 ST_7 \
+ST_8 ST_9 ST_10 ST_11 ST_12 ST_13 ST_14 ST_15"
 
 # Export the colors of theme $1. Fails if its palette cannot be read or
 # parsed.
 theme_load() {
+    _theme_i=0
+    while [ "$_theme_i" -lt 16 ]; do
+        unset "ST_$_theme_i"
+        _theme_i=$((_theme_i + 1))
+    done
     [ -r "$theme_dir/$1.theme" ] || return 1
     # parse in a subshell, so a malformed palette can neither abort this
     # shell (POSIX sh exits on a special builtin error) nor load partially

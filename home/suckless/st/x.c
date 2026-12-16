@@ -1,9 +1,13 @@
 /* See LICENSE for license details. */
+#include <ctype.h>
 #include <errno.h>
 #include <math.h>
 #include <limits.h>
 #include <locale.h>
 #include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
@@ -2242,15 +2246,135 @@ usage(void)
 	    " [stty_args ...]\n", argv0, argv0);
 }
 
+static int
+ishex(const char *s)
+{
+	int i;
+
+	if (!s || s[0] != '#' || strlen(s) != 7)
+		return 0;
+	for (i = 1; i < 7; i++)
+		if (!isxdigit((unsigned char)s[i]))
+			return 0;
+	return 1;
+}
+
+/* Read ST_0..ST_15, DWM_ST_FG, DWM_ST_BG and DWM_ACCENT from the current
+ * wallpaper theme. There is no built-in palette. */
+static void
+loadtheme(void)
+{
+	static char slot[19][8];
+	char path[1024], line[1024], key[32], val[8];
+	const char *home = getenv("HOME");
+	const char *cache = getenv("XDG_CACHE_HOME");
+	char name[128], *p, *nl;
+	FILE *f;
+	int got[19] = {0};
+	int i, n, ok;
+	size_t klen, vlen;
+
+	if (!home || !home[0])
+		die("st: HOME is unset\n");
+	if (cache && cache[0])
+		snprintf(path, sizeof path, "%s/dwm-wallpaper", cache);
+	else
+		snprintf(path, sizeof path, "%s/.cache/dwm-wallpaper", home);
+	f = fopen(path, "r");
+	if (!f || !fgets(name, sizeof name, f))
+		die("st: cannot read the current theme\n");
+	fclose(f);
+	if ((nl = strchr(name, '\n')))
+		*nl = '\0';
+	if (!name[0])
+		die("st: invalid theme name\n");
+	for (i = 0; name[i]; i++)
+		if (!isalnum((unsigned char)name[i]) && name[i] != '-'
+		&& name[i] != '_' && name[i] != '.')
+			die("st: invalid theme name\n");
+
+	snprintf(path, sizeof path, "%s/.local/share/backgrounds/%s.theme",
+		home, name);
+	if (!(f = fopen(path, "r")))
+		die("st: cannot read %s\n", path);
+	while (fgets(line, sizeof line, f)) {
+		p = line;
+		while (*p) {
+			while (*p && isspace((unsigned char)*p))
+				p++;
+			if (!*p || *p == '#')
+				break;
+			klen = 0;
+			while (*p && *p != '=' && !isspace((unsigned char)*p)
+			&& klen + 1 < sizeof key)
+				key[klen++] = *p++;
+			key[klen] = '\0';
+			if (*p != '=') {
+				while (*p && !isspace((unsigned char)*p))
+					p++;
+				continue;
+			}
+			p++;
+			vlen = 0;
+			ok = 1;
+			if (*p == '\'' || *p == '"') {
+				char q = *p++;
+
+				while (*p && *p != q) {
+					if (vlen + 1 >= sizeof val)
+						ok = 0;
+					else
+						val[vlen++] = *p;
+					p++;
+				}
+				if (*p == q)
+					p++;
+			} else {
+				while (*p && !isspace((unsigned char)*p)) {
+					if (vlen + 1 >= sizeof val)
+						ok = 0;
+					else
+						val[vlen++] = *p;
+					p++;
+				}
+			}
+			if (!ok)
+				continue;
+			val[vlen] = '\0';
+			if (!ishex(val))
+				continue;
+			if (sscanf(key, "ST_%d", &n) == 1 && n >= 0 && n <= 15
+			&& strlen(key) == (n < 10 ? 4u : 5u)) {
+				memcpy(slot[n], val, sizeof slot[n]);
+				colorname[n] = slot[n];
+				got[n] = 1;
+			} else if (!strcmp(key, "DWM_ST_FG")) {
+				memcpy(slot[16], val, sizeof slot[16]);
+				colorname[defaultfg] = slot[16];
+				got[16] = 1;
+			} else if (!strcmp(key, "DWM_ST_BG")) {
+				memcpy(slot[17], val, sizeof slot[17]);
+				colorname[defaultbg] = colorname[defaultrcs] = slot[17];
+				got[17] = 1;
+			} else if (!strcmp(key, "DWM_ACCENT")) {
+				memcpy(slot[18], val, sizeof slot[18]);
+				colorname[defaultcs] = slot[18];
+				got[18] = 1;
+			}
+		}
+	}
+	fclose(f);
+	for (i = 0; i < 16; i++)
+		if (!got[i])
+			die("st: theme %s has no ST_%d\n", name, i);
+	if (!got[16] || !got[17] || !got[18])
+		die("st: theme %s is missing a terminal color\n", name);
+}
+
 int
 main(int argc, char *argv[])
 {
-	if (getenv("DWM_ST_BG"))
-		colorname[defaultbg] = colorname[defaultrcs] = getenv("DWM_ST_BG");
-	if (getenv("DWM_ST_FG"))
-		colorname[defaultfg] = getenv("DWM_ST_FG");
-	if (getenv("DWM_ACCENT"))
-		colorname[defaultcs] = getenv("DWM_ACCENT");
+	loadtheme();
 
 	xw.l = xw.t = 0;
 	xw.isfixed = False;
