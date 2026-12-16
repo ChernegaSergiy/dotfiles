@@ -80,7 +80,6 @@ static const struct arg args[] = {
 	{ ram_used,       "󰍛 RAM: %s/",     "G" },
 	{ ram_total,      "%s • ",           "G" },
 	{ battery_icon,   "%s ",        "BAT0" },
-	{ battery_state,  "%s",             "BAT0" },
 	{ battery_perc,   "%s%% • ",       "BAT0" },
 	{ keymap,         " %s • ",       NULL },
 	{ datetime,       " %s",            "%d.%m  %H:%M" },
