@@ -6,6 +6,8 @@
 
 typedef enum { SESS_X11, SESS_WAYLAND, SESS_CUSTOM } SessionType;
 
+/* argument and environment vectors of the program greetd has to start;
+ * argv and env point into this struct, so do not copy it after session_command() */
 typedef struct {
 	char id[128];
 	char name[128];
