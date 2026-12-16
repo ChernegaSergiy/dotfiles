@@ -5,6 +5,6 @@ DUNST_FRAME='#7e8ba8' DUNST_FG='#2c3242' DUNST_CRITICAL_FG='#b53c52'
 GREETER_ERROR='#b53c52'
 # ANSI colors for a light terminal. st and dwm-theme-st read these.
 ST_0='#1c2033' ST_1='#d20f39' ST_2='#137a1f' ST_3='#9c5700'
-ST_4='#1a56db' ST_5='#9326c4' ST_6='#007780' ST_7='#444c63'
+ST_4='#1a56db' ST_5='#9326c4' ST_6='#007780' ST_7='#c5cad8'
 ST_8='#656d84' ST_9='#e11d48' ST_10='#0f8526' ST_11='#ab5f00'
-ST_12='#2563eb' ST_13='#a630d0' ST_14='#00828c' ST_15='#2c3247'
+ST_12='#2563eb' ST_13='#a630d0' ST_14='#00828c' ST_15='#dce0e8'
