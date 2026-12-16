@@ -45,6 +45,7 @@ typedef struct {
 	char on_accent[8];
 	char st_bg[8];
 	char st_fg[8];
+	char error[8];
 } Theme;
 
 static Session sessions[MAX_SESSIONS];
@@ -65,6 +66,7 @@ static Theme cur_theme = {
 	.on_accent = "#11182e",
 	.st_bg = "#151b30",
 	.st_fg = "#e4e0e9",
+	.error = "#f38ba8",
 };
 
 #define MAX_MENU_ITEMS     64
@@ -227,6 +229,8 @@ parse_theme_tokens(const char *line, Theme *t)
 			copy_trunc(t->st_bg, sizeof t->st_bg, val);
 		else if (strcmp(key, "DWM_ST_FG") == 0)
 			copy_trunc(t->st_fg, sizeof t->st_fg, val);
+		else if (strcmp(key, "GREETER_ERROR") == 0)
+			copy_trunc(t->error, sizeof t->error, val);
 	}
 }
 
@@ -379,7 +383,7 @@ refresh_schemes(void)
 	const char *prompt[] = { cur_theme.accent,    cur_theme.st_bg,  cur_theme.border };
 	const char *box[]    = { cur_theme.st_fg,     cur_theme.st_bg,  cur_theme.border };
 	const char *border[] = { cur_theme.border,    cur_theme.bg,     cur_theme.border };
-	const char *errbar[] = { "#f38ba8",           cur_theme.st_bg,  cur_theme.border };
+	const char *errbar[] = { cur_theme.error,     cur_theme.st_bg,  cur_theme.border };
 	const char **cols[SchemeLast] = { norm, sel, prompt, box, border, errbar };
 	int i;
 

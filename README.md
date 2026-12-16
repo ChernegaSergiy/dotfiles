@@ -139,7 +139,7 @@ Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper summer-harbor` to p
 
 ## Greeter
 
-`home/suckless/dwm-greeter/` is a pure-C `greetd` greeter built with `dwm`'s `drw.c`. It renders a top status bar (`hostname`, battery, XKB layout, clock) and a filterable bottom dropdown menu covering discovered X11/Wayland sessions, custom commands, user/theme selection, and `reboot`/`poweroff`, with invisible password entry and a `--preview` mode. The greetd client is in `greetd.c`, session discovery and start commands are in `session.c`, and the interface is in `dwm-greeter.c`.
+`home/suckless/dwm-greeter/` is a pure-C `greetd` greeter built with `dwm`'s `drw.c`. It renders a top status bar (`hostname`, battery, XKB layout, clock) and a filterable bottom dropdown menu covering discovered X11/Wayland sessions, custom commands, user/theme selection, and `reboot`/`poweroff`, with invisible password entry and a `--preview` mode. The greetd client is in `greetd.c`, session discovery and start commands are in `session.c`, and the interface is in `dwm-greeter.c`. The greeter takes its colors from the `.theme` file of each background; `GREETER_ERROR` sets the error text color and defaults to `#f38ba8`, which suits dark themes.
 
 To run it with `greetd`, install `dwm-greeter` and `dwm-xinit` (`sudo make -C ~/suckless/dwm-greeter install`; `dwm-xinit` avoids `startx` SELinux domain transitions under `greetd`), copy `.png`/`.theme` backgrounds to `/usr/local/share/dwm-greeter/backgrounds/` (and JetBrainsMono Nerd Font Mono to `/usr/local/share/fonts/`), and configure `/etc/greetd/config.toml` with `command = "/usr/local/bin/dwm-xinit /usr/local/bin/dwm-greeter"`.
 
