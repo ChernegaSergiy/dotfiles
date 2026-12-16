@@ -67,9 +67,9 @@ static const char unknown_str[] = "n/a";
 static const struct arg args[] = {
 	/* function       format           argument */
 	{ netspeed_rx,    " ↓%sB/s ",    "wlo1" },
-	{ netspeed_tx,    "↑%sB/s   ",    "wlo1" },
+	{ netspeed_tx,    "↑%sB/s • ",    "wlo1" },
 	{ battery_state,  " BAT %s",       "BAT0" },
-	{ battery_perc,   "%s%%   ",       "BAT0" },
-	{ keymap,         " %s   ",       NULL },
+	{ battery_perc,   "%s%% • ",       "BAT0" },
+	{ keymap,         " %s • ",       NULL },
 	{ datetime,       " %s",            "%d.%m  %H:%M" },
 };
