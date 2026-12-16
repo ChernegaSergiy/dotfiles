@@ -13,9 +13,9 @@ export PATH="$HOME/.local/bin:/usr/local/bin:$PATH:/var/lib/flatpak/exports/bin:
 . "$HOME/.local/lib/dwm/theme.sh"
 wallpaper=$(dwm-wallpaper pick)
 wallpaper=${wallpaper:-summer-harbor}
-# export the palette for dwm, st and dmenu
+# dwm, st, dmenu and everything started below inherit the palette from this
+# shell; dwm-wallpaper cannot export it to its parent
 theme_load "$wallpaper"
-feh --no-fehbg --bg-fill "$theme_dir/$wallpaper.png"
 
 # export X11, PATH and theme environment to DBus and systemd user services
 # (required for yazi-fm1, xdg-desktop-portal and Flatpak/DBus-activated apps)
@@ -38,8 +38,9 @@ fi
 # us/ua keyboard layouts, switched with Super+Space
 setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
 
-# notifications in the theme colors
-dwm-wallpaper dunst "$wallpaper"
+# apply the theme as a manual switch does; if the wallpaper cannot be set,
+# still start notifications in the loaded colors
+dwm-wallpaper "$wallpaper" || dwm-theme-dunst
 
 # removable drives, with a tray icon
 udiskie --smart-tray &

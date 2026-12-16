@@ -3,11 +3,10 @@
 # dwm-wallpaper - switch the wallpaper together with the matching palette.
 #
 # Usage:
-#   dwm-wallpaper             apply a random theme other than the current one
-#   dwm-wallpaper NAME        apply the theme NAME
-#   dwm-wallpaper loop        apply a random theme periodically
-#   dwm-wallpaper pick        print a random theme name
-#   dwm-wallpaper dunst NAME  restart Dunst with the colors of NAME
+#   dwm-wallpaper         apply a random theme other than the current one
+#   dwm-wallpaper NAME    apply the theme NAME
+#   dwm-wallpaper loop    apply a random theme periodically
+#   dwm-wallpaper pick    print a random theme name
 #
 # A theme is NAME.png plus NAME.theme in ~/.local/share/backgrounds.
 #
@@ -62,14 +61,15 @@ apply() {
         # shellcheck disable=SC2086
         dbus-update-activation-environment --systemd $theme_vars
     fi
-    dwm-theme-dunst
-    dwm-theme-st
+    status=0
+    dwm-theme-dunst || status=1
+    dwm-theme-st || status=1
+    return "$status"
 }
 
 # command line
 case ${1-} in
     pick) pick ;;
-    dunst) load "$2" && remember "$2" && dwm-theme-dunst ;;
     loop)
         while sleep "${WALLPAPER_INTERVAL:-900}"; do
             n=$(pick)
