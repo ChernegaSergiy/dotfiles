@@ -106,8 +106,8 @@ static const Key keys[] = {
 	{ 0,                            XF86XK_AudioPlay,         spawn,          SHCMD("playerctl play-pause") },
 	{ 0,                            XF86XK_AudioNext,         spawn,          SHCMD("playerctl next") },
 	{ 0,                            XF86XK_AudioPrev,         spawn,          SHCMD("playerctl previous") },
-	{ 0,                            XK_Print,                 spawn,          SHCMD("mkdir -p ~/Pictures && f=~/Pictures/shot_$(date +%Y%m%d_%H%M%S).png && maim -s \"$f\" && xclip -selection clipboard -t image/png -i \"$f\" && notify-send \"Скріншот\" \"$f\"") },
-	{ ShiftMask,                    XK_Print,                 spawn,          SHCMD("mkdir -p ~/Pictures && f=~/Pictures/full_$(date +%Y%m%d_%H%M%S).png && maim \"$f\" && xclip -selection clipboard -t image/png -i \"$f\" && notify-send \"Скріншот екрана\" \"$f\"") },
+	{ 0,                            XK_Print,                 spawn,          SHCMD("dwm-screenshot area") },
+	{ ShiftMask,                    XK_Print,                 spawn,          SHCMD("dwm-screenshot full") },
 	{ MODKEY|ShiftMask,             XK_x,      spawn,          SHCMD("/usr/local/bin/slock") },
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
 };

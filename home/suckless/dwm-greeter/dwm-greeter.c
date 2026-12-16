@@ -1,20 +1,16 @@
 /* See LICENSE file for copyright and license details. */
 #include <ctype.h>
 #include <dirent.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <locale.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
 #include <sys/types.h>
-#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -26,6 +22,8 @@
 #include <X11/keysym.h>
 
 #include "drw.h"
+#include "greetd.h"
+#include "session.h"
 #include "util.h"
 
 #define BACKGROUNDS_SYS "/usr/local/share/dwm-greeter/backgrounds"
@@ -36,16 +34,6 @@
 #define MAX_SESSIONS 32
 #define MAX_THEMES   32
 #define MAX_USERS    32
-#define MAX_ARGV     32
-
-typedef enum { SESS_X11, SESS_WAYLAND, SESS_CUSTOM } SessionType;
-
-typedef struct {
-	char id[128];
-	char name[128];
-	char exec_raw[512];
-	SessionType type;
-} Session;
 
 typedef struct {
 	char name[128];
@@ -147,29 +135,6 @@ static XIC xic = NULL;
 static void refresh_schemes(void);
 static void draw_bar(void);
 static void draw_menu(void);
-
-static void
-copy_trunc(char *dst, size_t cap, const char *src)
-{
-	size_t n;
-
-	if (!cap)
-		return;
-	n = strlen(src);
-	if (n >= cap)
-		n = cap - 1;
-	memcpy(dst, src, n);
-	dst[n] = '\0';
-}
-
-static void
-strip_newline(char *s)
-{
-	size_t n = strlen(s);
-
-	while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r'))
-		s[--n] = '\0';
-}
 
 static pid_t
 spawn_bg(char *const argv[])
@@ -675,72 +640,6 @@ draw_menu(void)
 }
 
 static void
-parse_desktop_file(const char *path, const char *filename, SessionType type)
-{
-	FILE *f = fopen(path, "r");
-	char line[1024];
-	int in_entry = 0, hidden = 0;
-	Session s;
-	size_t fn_len = strlen(filename);
-
-	if (!f)
-		return;
-	memset(&s, 0, sizeof s);
-	s.type = type;
-	if (fn_len > 8 && strcmp(filename + fn_len - 8, ".desktop") == 0) {
-		copy_trunc(s.id, sizeof s.id, filename);
-		if (fn_len - 8 < sizeof s.id)
-			s.id[fn_len - 8] = '\0';
-	} else {
-		copy_trunc(s.id, sizeof s.id, filename);
-	}
-
-	while (fgets(line, sizeof line, f)) {
-		strip_newline(line);
-		if (line[0] == '[') {
-			if (strcmp(line, "[Desktop Entry]") == 0)
-				in_entry = 1;
-			else if (in_entry)
-				break;
-			continue;
-		}
-		if (!in_entry || line[0] == '#' || !line[0])
-			continue;
-		if (strncmp(line, "Name=", 5) == 0 && !s.name[0])
-			copy_trunc(s.name, sizeof s.name, line + 5);
-		else if (strncmp(line, "Exec=", 5) == 0 && !s.exec_raw[0])
-			copy_trunc(s.exec_raw, sizeof s.exec_raw, line + 5);
-		else if ((strncmp(line, "Hidden=true", 11) == 0) ||
-		         (strncmp(line, "NoDisplay=true", 14) == 0))
-			hidden = 1;
-	}
-	fclose(f);
-
-	if (!hidden && s.name[0] && s.exec_raw[0] && nsessions < MAX_SESSIONS)
-		sessions[nsessions++] = s;
-}
-
-static void
-scan_sessions_dir(const char *dir, SessionType type)
-{
-	DIR *d = opendir(dir);
-	struct dirent *de;
-
-	if (!d)
-		return;
-	while ((de = readdir(d)) != NULL && nsessions < MAX_SESSIONS) {
-		size_t len = strlen(de->d_name);
-		char path[512];
-
-		if (len <= 8 || strcmp(de->d_name + len - 8, ".desktop") != 0)
-			continue;
-		snprintf(path, sizeof path, "%.255s/%.250s", dir, de->d_name);
-		parse_desktop_file(path, de->d_name, type);
-	}
-	closedir(d);
-}
-
-static void
 scan_users(void)
 {
 	struct passwd *pw;
@@ -803,466 +702,42 @@ save_state(const char *session_id)
 	fclose(f);
 }
 
-static int
-split_exec(const char *raw, char args[][256], int max_args)
-{
-	const char *p = raw;
-	int n = 0;
-
-	while (*p && n < max_args) {
-		char tok[256];
-		size_t t = 0;
-
-		while (*p && isspace((unsigned char)*p))
-			p++;
-		if (!*p)
-			break;
-		while (*p && !isspace((unsigned char)*p)) {
-			if (*p == '"' || *p == '\'') {
-				char q = *p++;
-				while (*p && *p != q) {
-					if (*p == '\\' && q == '"' && p[1])
-						p++;
-					if (t + 1 < sizeof tok)
-						tok[t++] = *p;
-					p++;
-				}
-				if (*p == q)
-					p++;
-			} else if (*p == '\\' && p[1]) {
-				p++;
-				if (t + 1 < sizeof tok)
-					tok[t++] = *p;
-				p++;
-			} else {
-				if (t + 1 < sizeof tok)
-					tok[t++] = *p;
-				p++;
-			}
-		}
-		tok[t] = '\0';
-		/* strip desktop entry field codes */
-		if (tok[0] == '%' && tok[1] && !tok[2] && strchr("fFuUickdDnNvm", tok[1]))
-			continue;
-		if (strcmp(tok, "%%") == 0)
-			snprintf(tok, sizeof tok, "%%");
-		snprintf(args[n++], 256, "%s", tok);
-	}
-	return n;
-}
-
-static int
-json_append_str(char *dst, size_t cap, size_t *pos, const char *s)
-{
-	const unsigned char *p = (const unsigned char *)s;
-
-	if (*pos + 2 >= cap)
-		return -1;
-	dst[(*pos)++] = '"';
-	while (*p) {
-		if (*p == '"' || *p == '\\') {
-			if (*pos + 2 >= cap)
-				return -1;
-			dst[(*pos)++] = '\\';
-			dst[(*pos)++] = (char)*p;
-		} else if (*p == '\n') {
-			if (*pos + 2 >= cap)
-				return -1;
-			dst[(*pos)++] = '\\';
-			dst[(*pos)++] = 'n';
-		} else if (*p == '\r') {
-			if (*pos + 2 >= cap)
-				return -1;
-			dst[(*pos)++] = '\\';
-			dst[(*pos)++] = 'r';
-		} else if (*p == '\t') {
-			if (*pos + 2 >= cap)
-				return -1;
-			dst[(*pos)++] = '\\';
-			dst[(*pos)++] = 't';
-		} else if (*p < 0x20) {
-			if (*pos + 6 >= cap)
-				return -1;
-			*pos += (size_t)snprintf(dst + *pos, cap - *pos, "\\u%04x", *p);
-		} else {
-			if (*pos + 1 >= cap)
-				return -1;
-			dst[(*pos)++] = (char)*p;
-		}
-		p++;
-	}
-	if (*pos + 1 >= cap)
-		return -1;
-	dst[(*pos)++] = '"';
-	dst[*pos] = '\0';
-	return 0;
-}
-
-static int
-json_append_raw(char *dst, size_t cap, size_t *pos, const char *s)
-{
-	size_t n = strlen(s);
-
-	if (*pos + n >= cap)
-		return -1;
-	memcpy(dst + *pos, s, n);
-	*pos += n;
-	dst[*pos] = '\0';
-	return 0;
-}
-
-static int
-json_read_string(const char **pp, char *out, size_t cap)
-{
-	const char *p = *pp;
-	size_t o = 0;
-
-	if (*p != '"')
-		return -1;
-	p++;
-	while (*p && *p != '"') {
-		unsigned char ch = (unsigned char)*p++;
-		if (ch == '\\' && *p) {
-			char esc = *p++;
-			switch (esc) {
-			case '"':  ch = '"'; break;
-			case '\\': ch = '\\'; break;
-			case '/':  ch = '/'; break;
-			case 'n':  ch = '\n'; break;
-			case 'r':  ch = '\r'; break;
-			case 't':  ch = '\t'; break;
-			default:   ch = (unsigned char)esc; break;
-			}
-		}
-		if (out && o + 1 < cap)
-			out[o++] = (char)ch;
-	}
-	if (*p != '"')
-		return -1;
-	if (out && cap > 0)
-		out[o] = '\0';
-	*pp = p + 1;
-	return 0;
-}
-
-static int
-json_get_str(const char *json, const char *key, char *out, size_t cap)
-{
-	const char *p = json;
-	char kbuf[128];
-
-	if (out && cap > 0)
-		out[0] = '\0';
-	while (*p) {
-		if (*p != '"') {
-			p++;
-			continue;
-		}
-		if (json_read_string(&p, kbuf, sizeof kbuf) != 0)
-			return -1;
-		while (*p && isspace((unsigned char)*p))
-			p++;
-		if (*p == ':') {
-			p++;
-			while (*p && isspace((unsigned char)*p))
-				p++;
-			if (strcmp(kbuf, key) == 0 && *p == '"')
-				return json_read_string(&p, out, cap);
-		}
-	}
-	return -1;
-}
-
-static int
-write_full(int fd, const void *buf, size_t len)
-{
-	const unsigned char *p = buf;
-	size_t off = 0;
-
-	while (off < len) {
-		ssize_t w = write(fd, p + off, len - off);
-		if (w < 0) {
-			if (errno == EINTR)
-				continue;
-			return -1;
-		}
-		off += (size_t)w;
-	}
-	return 0;
-}
-
-static int
-read_full(int fd, void *buf, size_t len)
-{
-	unsigned char *p = buf;
-	size_t off = 0;
-
-	while (off < len) {
-		ssize_t r = read(fd, p + off, len - off);
-		if (r <= 0) {
-			if (r < 0 && errno == EINTR)
-				continue;
-			return -1;
-		}
-		off += (size_t)r;
-	}
-	return 0;
-}
-
-static int
-greetd_connect(void)
-{
-	const char *sock_path = getenv("GREETD_SOCK");
-	struct sockaddr_un sa;
-	int fd;
-
-	if (!sock_path || strlen(sock_path) >= sizeof sa.sun_path)
-		return -1;
-	if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) < 0)
-		return -1;
-	memset(&sa, 0, sizeof sa);
-	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", sock_path);
-	if (connect(fd, (struct sockaddr *)&sa, sizeof sa) < 0) {
-		close(fd);
-		return -1;
-	}
-	return fd;
-}
-
-static int
-greetd_rpc(int fd, const char *req, char *resp, size_t cap)
-{
-	uint32_t len = (uint32_t)strlen(req);
-	uint32_t rlen = 0;
-
-	if (write_full(fd, &len, sizeof len) < 0 || write_full(fd, req, len) < 0)
-		return -1;
-	if (read_full(fd, &rlen, sizeof rlen) < 0 || rlen == 0 || rlen >= cap)
-		return -1;
-	if (read_full(fd, resp, rlen) < 0)
-		return -1;
-	resp[rlen] = '\0';
-	return 0;
-}
-
 static void
-greetd_cancel(int fd)
+show_auth_message(const char *msg)
 {
-	char resp[4096];
-
-	greetd_rpc(fd, "{\"type\":\"cancel_session\"}", resp, sizeof resp);
+	snprintf(status_msg, sizeof status_msg, "%.255s", msg);
+	status_is_err = 0;
+	draw_menu();
+	XFlush(dpy);
 }
 
 static int
-build_start_payload(const Session *sess, const char *custom, char *out, size_t cap)
+authenticate_and_start(const Session *sess, const char *custom, const char *password)
 {
-	char args[MAX_ARGV][256];
-	int nargs = 0, i;
-	size_t pos = 0;
+	SessionCommand cmd;
 
-	if (json_append_raw(out, cap, &pos, "{\"type\":\"start_session\",\"cmd\":[") < 0)
+	if (session_command(sess, custom, &cmd) < 0) {
+		snprintf(status_msg, sizeof status_msg, "invalid session command");
+		status_is_err = 1;
 		return -1;
-
-	if (sess->type == SESS_CUSTOM) {
-		const char *c_argv[3] = { "/bin/sh", "-c", custom };
-		for (i = 0; i < 3; i++) {
-			if (i > 0 && json_append_raw(out, cap, &pos, ",") < 0)
-				return -1;
-			if (json_append_str(out, cap, &pos, c_argv[i]) < 0)
-				return -1;
-		}
-		if (json_append_raw(out, cap, &pos, "],\"env\":[]}") < 0)
-			return -1;
-		return 0;
 	}
-
-	nargs = split_exec(sess->exec_raw, args, MAX_ARGV);
-	if (nargs <= 0)
-		return -1;
-
-	if (sess->type == SESS_X11) {
-		if (json_append_str(out, cap, &pos, "/usr/local/bin/dwm-xinit") < 0)
-			return -1;
-		for (i = 0; i < nargs; i++) {
-			if (json_append_raw(out, cap, &pos, ",") < 0 ||
-			    json_append_str(out, cap, &pos, args[i]) < 0)
-				return -1;
-		}
-	} else {
-		int first = 1;
-		const char *base = strrchr(args[0], '/');
-		base = base ? base + 1 : args[0];
-		if (strcmp(base, "gnome-session") == 0) {
-			if (json_append_str(out, cap, &pos, "dbus-run-session") < 0)
-				return -1;
-			first = 0;
-		}
-		for (i = 0; i < nargs; i++) {
-			if (!first && json_append_raw(out, cap, &pos, ",") < 0)
-				return -1;
-			if (json_append_str(out, cap, &pos, args[i]) < 0)
-				return -1;
-			first = 0;
-		}
-	}
-
-	{
-		char desktop_env[160];
-		const char *type_env = (sess->type == SESS_X11)
-			? "XDG_SESSION_TYPE=x11" : "XDG_SESSION_TYPE=wayland";
-		snprintf(desktop_env, sizeof desktop_env, "XDG_SESSION_DESKTOP=%s", sess->id);
-		if (json_append_raw(out, cap, &pos, "],\"env\":[") < 0 ||
-		    json_append_str(out, cap, &pos, type_env) < 0 ||
-		    json_append_raw(out, cap, &pos, ",") < 0 ||
-		    json_append_str(out, cap, &pos, desktop_env) < 0 ||
-		    json_append_raw(out, cap, &pos, "]}") < 0)
-			return -1;
-	}
-	return 0;
-}
-
-static int
-authenticate_and_start(const Session *sess, const char *custom, const char *initial_pass)
-{
-	char req[4096], resp[4096], rtype[64], mtype[64], msg[256], desc[256];
-	char pass[256];
-	size_t pos;
-	int fd, used_initial = 0;
-
-	copy_trunc(pass, sizeof pass, initial_pass ? initial_pass : "");
 
 	if (preview_mode) {
-		if (build_start_payload(sess, custom, req, sizeof req) == 0) {
+		char req[4096];
+
+		if (greetd_start_request(cmd.argv, cmd.env, req, sizeof req) == 0) {
 			printf("%s\n", req);
 			fflush(stdout);
 		}
-		explicit_bzero(pass, sizeof pass);
 		return 1;
 	}
 
-	if ((fd = greetd_connect()) < 0) {
-		snprintf(status_msg, sizeof status_msg, "greetd socket unavailable");
+	if (greetd_login(cur_user, password, cmd.argv, cmd.env,
+	                 show_auth_message, status_msg, sizeof status_msg) < 0) {
 		status_is_err = 1;
-		explicit_bzero(pass, sizeof pass);
 		return -1;
 	}
 
-	pos = 0;
-	json_append_raw(req, sizeof req, &pos, "{\"type\":\"create_session\",\"username\":");
-	json_append_str(req, sizeof req, &pos, cur_user);
-	json_append_raw(req, sizeof req, &pos, "}");
-
-	if (greetd_rpc(fd, req, resp, sizeof resp) < 0) {
-		snprintf(status_msg, sizeof status_msg, "greetd IPC error");
-		status_is_err = 1;
-		close(fd);
-		explicit_bzero(pass, sizeof pass);
-		return -1;
-	}
-
-	for (;;) {
-		if (json_get_str(resp, "type", rtype, sizeof rtype) != 0) {
-			snprintf(status_msg, sizeof status_msg, "invalid greetd reply");
-			status_is_err = 1;
-			greetd_cancel(fd);
-			close(fd);
-			explicit_bzero(pass, sizeof pass);
-			return -1;
-		}
-		if (strcmp(rtype, "success") == 0)
-			break;
-		if (strcmp(rtype, "error") == 0) {
-			if (json_get_str(resp, "description", desc, sizeof desc) == 0 && desc[0])
-				snprintf(status_msg, sizeof status_msg, "Auth failed: %.240s", desc);
-			else
-				snprintf(status_msg, sizeof status_msg, "Auth failed");
-			status_is_err = 1;
-			greetd_cancel(fd);
-			close(fd);
-			explicit_bzero(pass, sizeof pass);
-			return -1;
-		}
-		if (strcmp(rtype, "auth_message") != 0) {
-			snprintf(status_msg, sizeof status_msg, "unknown greetd state");
-			status_is_err = 1;
-			greetd_cancel(fd);
-			close(fd);
-			explicit_bzero(pass, sizeof pass);
-			return -1;
-		}
-
-		mtype[0] = '\0';
-		msg[0] = '\0';
-		json_get_str(resp, "auth_message_type", mtype, sizeof mtype);
-		json_get_str(resp, "auth_message", msg, sizeof msg);
-
-		pos = 0;
-		if (strcmp(mtype, "secret") == 0) {
-			if (used_initial) {
-				snprintf(status_msg, sizeof status_msg, "%.255s",
-					msg[0] ? msg : "Unexpected auth prompt");
-				status_is_err = 1;
-				greetd_cancel(fd);
-				close(fd);
-				explicit_bzero(pass, sizeof pass);
-				return -1;
-			}
-			used_initial = 1;
-			json_append_raw(req, sizeof req, &pos,
-				"{\"type\":\"post_auth_message_response\",\"response\":");
-			json_append_str(req, sizeof req, &pos, pass);
-			json_append_raw(req, sizeof req, &pos, "}");
-			explicit_bzero(pass, sizeof pass);
-		} else if (strcmp(mtype, "visible") == 0) {
-			snprintf(status_msg, sizeof status_msg, "%.255s",
-				msg[0] ? msg : "Unsupported prompt");
-			status_is_err = 1;
-			greetd_cancel(fd);
-			close(fd);
-			explicit_bzero(pass, sizeof pass);
-			return -1;
-		} else {
-			if (msg[0]) {
-				snprintf(status_msg, sizeof status_msg, "%.255s", msg);
-				status_is_err = 0;
-				draw_menu();
-				XFlush(dpy);
-			}
-			snprintf(req, sizeof req, "{\"type\":\"post_auth_message_response\"}");
-		}
-
-		if (greetd_rpc(fd, req, resp, sizeof resp) < 0) {
-			snprintf(status_msg, sizeof status_msg, "greetd IPC error");
-			status_is_err = 1;
-			close(fd);
-			explicit_bzero(pass, sizeof pass);
-			return -1;
-		}
-		explicit_bzero(req, sizeof req);
-	}
-
-	explicit_bzero(pass, sizeof pass);
-	if (build_start_payload(sess, custom, req, sizeof req) < 0 ||
-	    greetd_rpc(fd, req, resp, sizeof resp) < 0) {
-		snprintf(status_msg, sizeof status_msg, "failed to start session");
-		status_is_err = 1;
-		greetd_cancel(fd);
-		close(fd);
-		return -1;
-	}
-	if (json_get_str(resp, "type", rtype, sizeof rtype) != 0 ||
-	    strcmp(rtype, "success") != 0) {
-		if (json_get_str(resp, "description", desc, sizeof desc) == 0 && desc[0])
-			snprintf(status_msg, sizeof status_msg, "Start failed: %.239s", desc);
-		else
-			snprintf(status_msg, sizeof status_msg, "Start failed");
-		status_is_err = 1;
-		close(fd);
-		return -1;
-	}
-
-	close(fd);
 	if (sess->type != SESS_CUSTOM)
 		save_state(sess->id);
 	return 1;
@@ -1651,8 +1126,10 @@ main(int argc, char **argv)
 	}
 
 	scan_users();
-	scan_sessions_dir("/usr/share/xsessions", SESS_X11);
-	scan_sessions_dir("/usr/share/wayland-sessions", SESS_WAYLAND);
+	nsessions = session_scan(sessions, nsessions, MAX_SESSIONS,
+		"/usr/share/xsessions", SESS_X11);
+	nsessions = session_scan(sessions, nsessions, MAX_SESSIONS,
+		"/usr/share/wayland-sessions", SESS_WAYLAND);
 	scan_themes(bg_dir);
 	load_state();
 

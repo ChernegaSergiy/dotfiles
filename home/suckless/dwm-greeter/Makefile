@@ -13,15 +13,19 @@ all: dwm-greeter
 .c.o:
 	${CC} -c ${CFLAGS} $<
 
-dwm-greeter: dwm-greeter.o drw.o util.o
-	${CC} -o $@ dwm-greeter.o drw.o util.o ${LDFLAGS}
+OBJ = dwm-greeter.o drw.o greetd.o session.o util.o
 
-dwm-greeter.o: dwm-greeter.c drw.h util.h
+dwm-greeter: ${OBJ}
+	${CC} -o $@ ${OBJ} ${LDFLAGS}
+
+dwm-greeter.o: dwm-greeter.c drw.h greetd.h session.h util.h
+greetd.o: greetd.c greetd.h
+session.o: session.c session.h util.h
 drw.o: drw.c drw.h util.h
 util.o: util.c util.h
 
 clean:
-	rm -f dwm-greeter dwm-greeter.o drw.o util.o
+	rm -f dwm-greeter ${OBJ}
 
 install: all
 	mkdir -p ${DESTDIR}${PREFIX}/bin

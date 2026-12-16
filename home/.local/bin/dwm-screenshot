@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# dwm-screenshot - save a screenshot and copy it to the clipboard.
+#
+# Usage: dwm-screenshot area|full
+#
+# The PNG is saved to ~/Pictures. Nothing is copied or announced if the area
+# selection is cancelled.
+#
+# Exit status: 0 on success, 1 if a step fails or the selection is cancelled,
+# 2 on a wrong argument.
+#
+# Requires: maim, xclip, notify-send
+
+case ${1-} in
+    area) prefix=shot select=-s title="Скріншот" ;;
+    full) prefix=full select='' title="Скріншот екрана" ;;
+    *) exit 2 ;;
+esac
+
+mkdir -p "$HOME/Pictures" || exit 1
+file="$HOME/Pictures/${prefix}_$(date +%Y%m%d_%H%M%S).png"
+
+# $select is left unquoted so that it vanishes in full mode
+# shellcheck disable=SC2086
+maim $select "$file" || exit 1
+xclip -selection clipboard -t image/png -i "$file" || exit 1
+exec notify-send "$title" "$file"
