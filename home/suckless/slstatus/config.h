@@ -68,6 +68,9 @@ static const struct arg args[] = {
 	/* function       format           argument */
 	{ netspeed_rx,    " ↓%sB/s ",    "wlo1" },
 	{ netspeed_tx,    "↑%sB/s • ",    "wlo1" },
+	{ cpu_perc,       " CPU: %s%% • ", NULL },
+	{ ram_used,       "󰍛 RAM: %s/",     "G" },
+	{ ram_total,      "%s • ",           "G" },
 	{ battery_state,  " BAT %s",       "BAT0" },
 	{ battery_perc,   "%s%% • ",       "BAT0" },
 	{ keymap,         " %s • ",       NULL },
