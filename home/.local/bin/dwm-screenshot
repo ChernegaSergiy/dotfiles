@@ -14,7 +14,7 @@
 
 case ${1-} in
     area) prefix=shot select=-s title="Скріншот" ;;
-    full) prefix=full select= title="Скріншот екрана" ;;
+    full) prefix=full select='' title="Скріншот екрана" ;;
     *) exit 2 ;;
 esac
 
