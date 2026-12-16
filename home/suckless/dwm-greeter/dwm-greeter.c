@@ -716,7 +716,11 @@ authenticate_and_start(const Session *sess, const char *custom, const char *pass
 {
 	SessionCommand cmd;
 
-	session_command(sess, custom, &cmd);
+	if (session_command(sess, custom, &cmd) < 0) {
+		snprintf(status_msg, sizeof status_msg, "invalid session command");
+		status_is_err = 1;
+		return -1;
+	}
 
 	if (preview_mode) {
 		char req[4096];
