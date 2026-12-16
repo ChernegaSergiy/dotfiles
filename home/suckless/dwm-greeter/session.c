@@ -42,9 +42,13 @@ parse_desktop_file(const char *path, const char *filename, SessionType type,
 			continue;
 		if (strncmp(line, "Name=", 5) == 0 && !s->name[0])
 			copy_trunc(s->name, sizeof s->name, line + 5);
-		else if (strncmp(line, "Exec=", 5) == 0 && !s->exec_raw[0])
+		else if (strncmp(line, "Exec=", 5) == 0 && !s->exec_raw[0]) {
+			if (strlen(line + 5) >= sizeof s->exec_raw) {
+				fclose(f);
+				return 0;
+			}
 			copy_trunc(s->exec_raw, sizeof s->exec_raw, line + 5);
-		else if ((strncmp(line, "Hidden=true", 11) == 0) ||
+		} else if ((strncmp(line, "Hidden=true", 11) == 0) ||
 		         (strncmp(line, "NoDisplay=true", 14) == 0))
 			hidden = 1;
 	}
@@ -81,7 +85,7 @@ split_exec(const char *raw, char args[][256], int max_args)
 	const char *p = raw;
 	int n = 0;
 
-	while (*p && n < max_args) {
+	while (*p) {
 		char tok[256];
 		size_t t = 0;
 
@@ -103,12 +107,14 @@ split_exec(const char *raw, char args[][256], int max_args)
 					p++;
 			} else if (*p == '\\' && p[1]) {
 				p++;
-				if (t + 1 < sizeof tok)
-					tok[t++] = *p;
+				if (t + 1 >= sizeof tok)
+					return -1;
+				tok[t++] = *p;
 				p++;
 			} else {
-				if (t + 1 < sizeof tok)
-					tok[t++] = *p;
+				if (t + 1 >= sizeof tok)
+					return -1;
+				tok[t++] = *p;
 				p++;
 			}
 		}
@@ -118,6 +124,8 @@ split_exec(const char *raw, char args[][256], int max_args)
 			continue;
 		if (strcmp(tok, "%%") == 0)
 			snprintf(tok, sizeof tok, "%%");
+		if (n == max_args)
+			return -1;
 		snprintf(args[n++], 256, "%s", tok);
 	}
 	return n;
