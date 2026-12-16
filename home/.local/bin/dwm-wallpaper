@@ -33,7 +33,7 @@ pick() {
     done | shuf -n 1
 }
 
-# Export the colors of theme $1 and remember it as current.
+# Export the colors of theme $1.
 # Fails if the image or the palette is missing.
 load() {
     [ -r "$backgrounds/$1.theme" ] && [ -r "$backgrounds/$1.png" ] || return 1
@@ -41,6 +41,10 @@ load() {
     # shellcheck source=/dev/null
     . "$backgrounds/$1.theme"
     set +a
+}
+
+# Remember theme $1 as current.
+remember() {
     mkdir -p "$cache"
     echo "$1" >"$current"
 }
@@ -85,7 +89,12 @@ apply() {
         echo "dwm-wallpaper: no theme '$1'" >&2
         return 1
     }
-    feh --no-fehbg --bg-fill "$backgrounds/$1.png"
+    # keep the previous theme as current if the wallpaper cannot be set
+    feh --no-fehbg --bg-fill "$backgrounds/$1.png" || {
+        echo "dwm-wallpaper: cannot set the wallpaper of '$1'" >&2
+        return 1
+    }
+    remember "$1"
     xprop -root -f _DWM_PALETTE 8u -set _DWM_PALETTE \
         "$DWM_BG $DWM_FG $DWM_BORDER $DWM_ACCENT $DWM_ON_ACCENT $DWM_ST_BG $DWM_ST_FG"
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then
@@ -99,7 +108,7 @@ apply() {
 # command line
 case ${1-} in
     pick) pick ;;
-    dunst) load "$2" && restart_dunst ;;
+    dunst) load "$2" && remember "$2" && restart_dunst ;;
     loop)
         while sleep "${WALLPAPER_INTERVAL:-900}"; do
             n=$(pick)
