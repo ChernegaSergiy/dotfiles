@@ -8,11 +8,11 @@
 # user scripts and locally built programs come first
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH:/var/lib/flatpak/exports/bin:$HOME/.local/share/flatpak/exports/bin"
 
-# theme: fall back to Summer Harbor if none can be picked
+# theme: fall back to Pastel Indigo if none can be picked
 # shellcheck source=../lib/dwm/theme.sh
 . "$HOME/.local/lib/dwm/theme.sh"
 wallpaper=$(dwm-wallpaper pick)
-wallpaper=${wallpaper:-summer-harbor}
+wallpaper=${wallpaper:-pastel-indigo}
 # dwm, st, dmenu and everything started below inherit the palette from this
 # shell; dwm-wallpaper cannot export it to its parent
 theme_load "$wallpaper"
