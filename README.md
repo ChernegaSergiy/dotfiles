@@ -5,7 +5,7 @@
 A dwm desktop where the theme file supplies colors to the theme-aware programs and session scripts.
 
 - `home/` mirrors the layout of your home directory.
-- Each program in `home/suckless/` comes with its source code and the `config.h` it was built with.
+Most programs in `home/suckless/` come with source code and a `config.h` used to build them.
 - The st build has ring-buffer scrollback and SIXEL graphics.
 
 ## Screenshots
