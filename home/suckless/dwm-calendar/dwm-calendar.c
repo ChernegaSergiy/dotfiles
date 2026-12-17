@@ -6,7 +6,10 @@
  *
  * See LICENSE file for copyright and license details.
  */
+#include <errno.h>
+#include <limits.h>
 #include <locale.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -235,13 +238,54 @@ setup(void)
 	grab();
 }
 
+/* Refresh today before handling input, even if the clock changed while idle.
+ * Return the poll timeout in milliseconds, retrying clock errors in a minute. */
+static int
+refreshdate(void)
+{
+	struct tm local, next;
+	time_t now = time(NULL), midnight;
+	double seconds;
+
+	if (now == (time_t)-1 || !localtime_r(&now, &local))
+		return 60000;
+	if (local.tm_year != today.tm_year || local.tm_yday != today.tm_yday) {
+		today = local;
+		draw();
+	}
+	next = local;
+	next.tm_mday++;
+	next.tm_hour = next.tm_min = next.tm_sec = 0;
+	next.tm_isdst = -1;
+	midnight = mktime(&next);
+	if (midnight == (time_t)-1)
+		return 60000;
+	seconds = difftime(midnight, now);
+	if (seconds <= 0 || seconds > INT_MAX / 1000)
+		return 60000;
+	return (int)seconds * 1000;
+}
+
 static void
 run(void)
 {
+	struct pollfd fd = { .fd = ConnectionNumber(dpy), .events = POLLIN };
 	XEvent ev;
-	int x, y;
+	int x, y, timeout;
 
-	while (!XNextEvent(dpy, &ev)) {
+	for (;;) {
+		timeout = refreshdate();
+		if (!XPending(dpy)) {
+			if (poll(&fd, 1, timeout) < 0) {
+				if (errno == EINTR)
+					continue;
+				die("dwm-calendar: poll:");
+			}
+			if (fd.revents & (POLLERR | POLLHUP | POLLNVAL))
+				return;
+			continue;
+		}
+		XNextEvent(dpy, &ev);
 		switch (ev.type) {
 		case Expose:
 			if (ev.xexpose.count == 0)
@@ -297,7 +341,8 @@ main(void)
 		die("dwm-calendar: cannot open display");
 
 	now = time(NULL);
-	today = *localtime(&now);
+	if (now == (time_t)-1 || !localtime_r(&now, &today))
+		die("dwm-calendar: cannot determine the local date");
 	year = today.tm_year + 1900;
 	month = today.tm_mon;
 
