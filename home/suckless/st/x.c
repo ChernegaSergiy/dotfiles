@@ -180,6 +180,7 @@ static void visibility(XEvent *);
 static void unmap(XEvent *);
 static void kpress(XEvent *);
 static void cmessage(XEvent *);
+static int loadtheme(void);
 static void xupdatefullscreen(void);
 static void resize(XEvent *);
 static void focus(XEvent *);
@@ -849,6 +850,8 @@ xloadcols(void)
 	Color *cp;
 
 	if (loaded) {
+		/* reset to the theme of now, not the one st started with */
+		loadtheme();
 		for (cp = dc.col; cp < &dc.col[dc.collen]; ++cp)
 			XftColorFree(xw.dpy, xw.vis, xw.cmap, cp);
 	} else {
@@ -887,6 +890,10 @@ xsetcolorname(int x, const char *name)
 
 	if (!BETWEEN(x, 0, dc.collen - 1))
 		return 1;
+
+	/* a reset of one color; 16-255 do not come from the theme */
+	if (!name && (x < 16 || x > 255))
+		loadtheme();
 
 	if (!xloadcolor(x, name, &ncolor))
 		return 1;
@@ -2335,12 +2342,21 @@ ishex(const char *s)
 	return 1;
 }
 
+static int
+themeerror(const char *msg, const char *arg)
+{
+	fprintf(stderr, "st: %s%s\n", msg, arg);
+	return -1;
+}
+
 /* Read ST_0..ST_15, DWM_ST_FG, DWM_ST_BG and DWM_ACCENT from the current
- * wallpaper theme. There is no built-in palette. */
-static void
+ * wallpaper theme. There is no built-in palette. On failure the palette
+ * loaded before stays in place and -1 is returned. */
+int
 loadtheme(void)
 {
 	static char slot[19][8];
+	char pal[19][8];
 	char path[1024], line[1024], key[32], val[8];
 	const char *home = getenv("HOME");
 	const char *cache = getenv("XDG_CACHE_HOME");
@@ -2351,28 +2367,30 @@ loadtheme(void)
 	size_t klen, vlen;
 
 	if (!home || !home[0])
-		die("st: HOME is unset\n");
+		return themeerror("HOME is unset", "");
 	if (cache && cache[0])
 		snprintf(path, sizeof path, "%s/dwm-wallpaper", cache);
 	else
 		snprintf(path, sizeof path, "%s/.cache/dwm-wallpaper", home);
 	f = fopen(path, "r");
-	if (!f || !fgets(name, sizeof name, f))
-		die("st: cannot read the current theme\n");
-	fclose(f);
+	ok = f && fgets(name, sizeof name, f);
+	if (f)
+		fclose(f);
+	if (!ok)
+		return themeerror("cannot read the current theme", "");
 	if ((nl = strchr(name, '\n')))
 		*nl = '\0';
 	if (!name[0])
-		die("st: invalid theme name\n");
+		return themeerror("invalid theme name", "");
 	for (i = 0; name[i]; i++)
 		if (!isalnum((unsigned char)name[i]) && name[i] != '-'
 		&& name[i] != '_' && name[i] != '.')
-			die("st: invalid theme name\n");
+			return themeerror("invalid theme name", "");
 
 	snprintf(path, sizeof path, "%s/.local/share/backgrounds/%s.theme",
 		home, name);
 	if (!(f = fopen(path, "r")))
-		die("st: cannot read %s\n", path);
+		return themeerror("cannot read ", path);
 	while (fgets(line, sizeof line, f)) {
 		p = line;
 		while (*p) {
@@ -2420,37 +2438,41 @@ loadtheme(void)
 			if (!ishex(val))
 				continue;
 			if (sscanf(key, "ST_%d", &n) == 1 && n >= 0 && n <= 15
-			&& strlen(key) == (n < 10 ? 4u : 5u)) {
-				memcpy(slot[n], val, sizeof slot[n]);
-				colorname[n] = slot[n];
-				got[n] = 1;
-			} else if (!strcmp(key, "DWM_ST_FG")) {
-				memcpy(slot[16], val, sizeof slot[16]);
-				colorname[defaultfg] = slot[16];
-				got[16] = 1;
-			} else if (!strcmp(key, "DWM_ST_BG")) {
-				memcpy(slot[17], val, sizeof slot[17]);
-				colorname[defaultbg] = colorname[defaultrcs] = slot[17];
-				got[17] = 1;
-			} else if (!strcmp(key, "DWM_ACCENT")) {
-				memcpy(slot[18], val, sizeof slot[18]);
-				colorname[defaultcs] = slot[18];
-				got[18] = 1;
-			}
+			&& strlen(key) == (n < 10 ? 4u : 5u))
+				i = n;
+			else if (!strcmp(key, "DWM_ST_FG"))
+				i = 16;
+			else if (!strcmp(key, "DWM_ST_BG"))
+				i = 17;
+			else if (!strcmp(key, "DWM_ACCENT"))
+				i = 18;
+			else
+				continue;
+			memcpy(pal[i], val, sizeof pal[i]);
+			got[i] = 1;
 		}
 	}
 	fclose(f);
 	for (i = 0; i < 16; i++)
 		if (!got[i])
-			die("st: theme %s has no ST_%d\n", name, i);
+			return themeerror("missing an ST_ color in theme ", name);
 	if (!got[16] || !got[17] || !got[18])
-		die("st: theme %s is missing a terminal color\n", name);
+		return themeerror("missing a terminal color in theme ", name);
+
+	memcpy(slot, pal, sizeof slot);
+	for (i = 0; i < 16; i++)
+		colorname[i] = slot[i];
+	colorname[defaultfg] = slot[16];
+	colorname[defaultbg] = colorname[defaultrcs] = slot[17];
+	colorname[defaultcs] = slot[18];
+	return 0;
 }
 
 int
 main(int argc, char *argv[])
 {
-	loadtheme();
+	if (loadtheme())
+		return 1;
 
 	xw.l = xw.t = 0;
 	xw.isfixed = False;
