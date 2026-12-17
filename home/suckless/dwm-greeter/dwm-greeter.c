@@ -324,8 +324,14 @@ visible_tail(const char *s, int max_w)
 static int
 read_battery(char *out, size_t cap)
 {
+	/* empty, 10% to 90% in steps of ten, full */
+	static const char *levels[] = {
+		"\xf3\xb0\x82\x8e", "\xf3\xb0\x81\xba", "\xf3\xb0\x81\xbb", "\xf3\xb0\x81\xbc",
+		"\xf3\xb0\x81\xbd", "\xf3\xb0\x81\xbe", "\xf3\xb0\x81\xbf", "\xf3\xb0\x82\x80",
+		"\xf3\xb0\x82\x81", "\xf3\xb0\x82\x82", "\xf3\xb0\x81\xb9"
+	};
 	FILE *f;
-	int pct = -1;
+	int pct = -1, level;
 	char st[32] = "";
 	const char *icon;
 
@@ -345,10 +351,11 @@ read_battery(char *out, size_t cap)
 		fclose(f);
 	}
 
+	level = pct < 0 ? 0 : pct > 100 ? 10 : pct / 10;
 	if (strcmp(st, "Charging") == 0)
 		icon = "\xf3\xb0\x82\x84";
 	else
-		icon = "\xf3\xb0\x81\xb9";
+		icon = levels[level];
 
 	snprintf(out, cap, "%s %d%% \xe2\x80\xa2 ", icon, pct);
 	return 1;

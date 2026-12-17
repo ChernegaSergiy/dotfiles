@@ -67,9 +67,23 @@ static const char unknown_str[] = "n/a";
 static const char *
 battery_icon(const char *bat)
 {
-	const char *state = battery_state(bat);
+	/* empty, 10% to 90% in steps of ten, full */
+	static const char *levels[] = {
+		"󰂎", "󰁺", "󰁻", "󰁼",
+		"󰁽", "󰁾", "󰁿", "󰂀",
+		"󰂁", "󰂂", "󰁹"
+	};
+	const char *perc, *state;
+	int level;
 
-	return state && state[0] == '+' ? "󰂄" : "󰁹";
+	/* read the number first: battery_perc returns a shared buffer */
+	if (!(perc = battery_perc(bat)))
+		return NULL;
+	level = atoi(perc) / 10;
+	level = level < 0 ? 0 : level > 10 ? 10 : level;
+	state = battery_state(bat);
+
+	return state && state[0] == '+' ? "󰂄" : levels[level];
 }
 
 static const struct arg args[] = {
