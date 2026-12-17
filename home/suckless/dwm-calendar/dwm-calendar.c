@@ -199,7 +199,7 @@ position(int *x, int *y)
 		XFree(info);
 	}
 	*x = mx + mw - winw - 2; /* 2: the window border */
-	*y = my + drw->fonts->h + 2; /* the height of the dwm bar */
+	*y = my + drw->fonts->h + 8; /* the height of the dwm bar */
 }
 
 static void

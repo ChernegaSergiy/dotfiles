@@ -1,7 +1,11 @@
 /* See LICENSE file for copyright and license details. */
 
 /* keep the font equal to dwm's, so the calendar sits right below the bar */
-static const char *fonts[] = { "JetBrainsMono Nerd Font Mono:size=10", "monospace:size=10" };
+static const char *fonts[] = {
+	"JetBrains Mono:size=10",
+	"Symbols Nerd Font:size=10",
+	"monospace:size=10",
+};
 
 /* used when neither _DWM_PALETTE nor the DWM_* variables are set */
 static const char *defaultcolors[] = {
