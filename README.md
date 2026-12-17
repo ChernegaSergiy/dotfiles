@@ -90,7 +90,7 @@ sudo install -Dm644 system/etc/X11/xorg.conf.d/30-touchpad.conf /etc/X11/xorg.co
 - `slstatus`.
 - `dwm`, which replaces the script and ends the session when it exits.
 
-The environment that `dwm-start` passes on holds `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_*` and the `DWM_*` palette. D-Bus and `systemd --user` need it for `yazi-fm1`, the desktop portals and Flatpak apps.
+The environment that `dwm-start` passes on holds `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP` and the theme palette. D-Bus and `systemd --user` need it for `yazi-fm1`, the desktop portals and Flatpak apps.
 
 ### Scripts
 
