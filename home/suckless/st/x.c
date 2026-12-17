@@ -101,7 +101,8 @@ typedef struct {
 	Window win;
 	Drawable buf;
 	GlyphFontSpec *specbuf; /* font spec buffer used for rendering */
-	Atom xembed, wmdeletewin, netwmname, netwmiconname, netwmpid;
+	Atom xembed, wmdeletewin, netwmname, netwmiconname, netwmpid,
+	     netwmstate, netwmfullscreen;
 	struct {
 		XIM xim;
 		XIC xic;
@@ -179,6 +180,7 @@ static void visibility(XEvent *);
 static void unmap(XEvent *);
 static void kpress(XEvent *);
 static void cmessage(XEvent *);
+static void xupdatefullscreen(void);
 static void resize(XEvent *);
 static void focus(XEvent *);
 static uint buttonmask(uint);
@@ -230,6 +232,7 @@ static DC dc;
 static XWindow xw;
 static XSelection xsel;
 static TermWindow win;
+static int isfullscreen; /* a fullscreen window has an opaque background */
 
 /* Font Ring Cache */
 enum {
@@ -820,16 +823,18 @@ static void
 xloadbg(void)
 {
 	XRenderColor *c;
+	float a;
 
 	dc.bg = dc.col[defaultbg];
 	if (xw.depth != 32)
 		return;
 
+	a = isfullscreen ? 1.0f : alpha;
 	c = &dc.bg.color;
-	c->alpha = 0xffff * alpha;
-	c->red *= alpha;
-	c->green *= alpha;
-	c->blue *= alpha;
+	c->alpha = 0xffff * a;
+	c->red *= a;
+	c->green *= a;
+	c->blue *= a;
 	dc.bg.pixel = (unsigned long)(c->alpha >> 8) << 24
 		| (unsigned long)(c->red >> 8) << 16
 		| (unsigned long)(c->green >> 8) << 8
@@ -1279,6 +1284,10 @@ xinit(int cols, int rows)
 	xw.netwmname = XInternAtom(xw.dpy, "_NET_WM_NAME", False);
 	xw.netwmiconname = XInternAtom(xw.dpy, "_NET_WM_ICON_NAME", False);
 	XSetWMProtocols(xw.dpy, xw.win, &xw.wmdeletewin, 1);
+
+	xw.netwmstate = XInternAtom(xw.dpy, "_NET_WM_STATE", False);
+	xw.netwmfullscreen = XInternAtom(xw.dpy, "_NET_WM_STATE_FULLSCREEN",
+			False);
 
 	xw.netwmpid = XInternAtom(xw.dpy, "_NET_WM_PID", False);
 	XChangeProperty(xw.dpy, xw.win, xw.netwmpid, XA_CARDINAL, 32,
@@ -2156,9 +2165,41 @@ cmessage(XEvent *e)
 	}
 }
 
+/* A translucent terminal is hard to read with nothing but the wallpaper
+ * behind it, so the background is opaque while the window is fullscreen. */
+void
+xupdatefullscreen(void)
+{
+	Atom type, *states;
+	int format, fullscreen = 0;
+	ulong n, i, rem;
+	uchar *data = NULL;
+
+	if (XGetWindowProperty(xw.dpy, xw.win, xw.netwmstate, 0, 32, False,
+			XA_ATOM, &type, &format, &n, &rem, &data) == Success
+			&& type == XA_ATOM && format == 32) {
+		states = (Atom *)data;
+		for (i = 0; i < n; i++)
+			if (states[i] == xw.netwmfullscreen)
+				fullscreen = 1;
+	}
+	if (data)
+		XFree(data);
+
+	if (fullscreen == isfullscreen)
+		return;
+	isfullscreen = fullscreen;
+	xloadbg();
+	XSetWindowBackground(xw.dpy, xw.win, dc.bg.pixel);
+	redraw();
+}
+
 void
 resize(XEvent *e)
 {
+	/* window managers set the state before they resize the window */
+	xupdatefullscreen();
+
 	if (e->xconfigure.width == win.w && e->xconfigure.height == win.h)
 		return;
 
