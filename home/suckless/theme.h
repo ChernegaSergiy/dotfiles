@@ -80,6 +80,12 @@ theme_current_path(char *path, size_t len)
 	return 0;
 }
 
+static inline int
+theme_issep(unsigned char c)
+{
+	return isspace(c) || c == ';';
+}
+
 /* Call fn for every KEY=VALUE pair of the theme file at path whose value is
  * a #rrggbb color. A theme file is a shell fragment, so values may be quoted
  * and several pairs may share a line. Returns 0 if the file was read and -1
@@ -96,19 +102,19 @@ theme_read(const char *path, ThemeFn fn, void *arg)
 	while (fgets(line, sizeof line, f)) {
 		p = line;
 		for (;;) {
-			while (*p && isspace((unsigned char)*p))
+			while (*p && theme_issep(*p))
 				p++;
 			if (!*p || *p == '#')
 				break;
 			klen = 0;
-			while (*p && *p != '=' && !isspace((unsigned char)*p)) {
+			while (*p && *p != '=' && !theme_issep(*p)) {
 				if (klen + 1 < sizeof key)
 					key[klen++] = *p;
 				p++;
 			}
 			key[klen] = '\0';
 			if (*p != '=') {
-				while (*p && !isspace((unsigned char)*p))
+				while (*p && !theme_issep(*p))
 					p++;
 				continue;
 			}
@@ -123,7 +129,7 @@ theme_read(const char *path, ThemeFn fn, void *arg)
 				if (*p == q)
 					p++;
 			} else {
-				for (; *p && !isspace((unsigned char)*p); p++)
+				for (; *p && !theme_issep(*p); p++)
 					if (vlen + 1 < sizeof val)
 						val[vlen++] = *p;
 			}
