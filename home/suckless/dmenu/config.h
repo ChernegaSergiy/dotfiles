@@ -7,8 +7,8 @@ static const char *fonts[] = { "JetBrainsMono Nerd Font Mono:size=10" };
 static const char *prompt      = NULL;      /* -p  option; prompt to the left of input field */
 static const char *colors[SchemeLast][2] = {
 	/*     fg         bg       */
-	[SchemeNorm] = { "#d8d5df", "#192039" },
-	[SchemeSel] = { "#11182e", "#9badff" },
+	[SchemeNorm] = { THEME_FALLBACK_FG, THEME_FALLBACK_BG },
+	[SchemeSel] = { THEME_FALLBACK_ON_ACCENT, THEME_FALLBACK_ACCENT },
 	[SchemeOut] = { "#000000", "#fae2bf" },
 };
 /* -l option; if nonzero, dmenu uses vertical list with given number of lines */
