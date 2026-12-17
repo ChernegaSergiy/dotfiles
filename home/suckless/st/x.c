@@ -1201,7 +1201,9 @@ xinit(int cols, int rows)
 		die("can't open display\n");
 	xw.scr = XDefaultScreen(xw.dpy);
 	/* prefer an ARGB visual, so only the background can be translucent */
-	if (XMatchVisualInfo(xw.dpy, xw.scr, 32, TrueColor, &vinfo)) {
+	if (XMatchVisualInfo(xw.dpy, xw.scr, 32, TrueColor, &vinfo)
+	&& vinfo.red_mask == 0xff0000 && vinfo.green_mask == 0x00ff00
+	&& vinfo.blue_mask == 0x0000ff) {
 		xw.vis = vinfo.visual;
 		xw.depth = 32;
 	} else {
