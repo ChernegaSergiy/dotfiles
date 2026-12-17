@@ -92,6 +92,7 @@ struct Client {
 	int bw, oldbw;
 	unsigned int tags;
 	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen;
+	int inmonocle;
 	Client *next;
 	Client *snext;
 	Monitor *mon;
@@ -178,6 +179,7 @@ static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
+static void markmonocle(Monitor *m);
 static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
@@ -260,6 +262,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[UnmapNotify] = unmapnotify
 };
 static Atom wmatom[WMLast], netatom[NetLast];
+static Atom dwmmonocle; /* set on the windows that monocle stacks */
 static int running = 1;
 static Cur *cursor[CurLast];
 static Clr **scheme;
@@ -399,6 +402,7 @@ arrangemon(Monitor *m)
 	snprintf(m->ltsymbol, sizeof(m->ltsymbol), "%s", m->lt[m->sellt]->symbol);
 	if (m->lt[m->sellt]->arrange)
 		m->lt[m->sellt]->arrange(m);
+	markmonocle(m);
 }
 
 void
@@ -1041,6 +1045,7 @@ manage(Window w, XWindowAttributes *wa)
 
 	c = ecalloc(1, sizeof(Client));
 	c->win = w;
+	XDeleteProperty(dpy, w, dwmmonocle); /* left over from an earlier dwm */
 	/* geometry */
 	c->x = c->oldx = wa->x;
 	c->y = c->oldy = wa->y;
@@ -1112,6 +1117,32 @@ maprequest(XEvent *e)
 		return;
 	if (!wintoclient(ev->window))
 		manage(ev->window, &wa);
+}
+
+/* Tell clients whether they are in the monocle stack, so that st can turn
+ * opaque instead of showing the windows below it. */
+void
+markmonocle(Monitor *m)
+{
+	Client *c;
+	long on = 1;
+	int in;
+
+	for (c = m->clients; c; c = c->next) {
+		if (!ISVISIBLE(c))
+			continue;
+		in = m->lt[m->sellt]->arrange == monocle && !c->isfloating;
+		if (in == c->inmonocle)
+			continue;
+		c->inmonocle = in;
+		if (in)
+			XChangeProperty(dpy, c->win, dwmmonocle, XA_CARDINAL, 32,
+				PropModeReplace, (unsigned char *)&on, 1);
+		else
+			XDeleteProperty(dpy, c->win, dwmmonocle);
+		/* the size may not change, so announce the change */
+		configure(c);
+	}
 }
 
 void
@@ -1622,6 +1653,7 @@ setup(void)
 	wmatom[WMDelete] = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
 	wmatom[WMState] = XInternAtom(dpy, "WM_STATE", False);
 	wmatom[WMTakeFocus] = XInternAtom(dpy, "WM_TAKE_FOCUS", False);
+	dwmmonocle = XInternAtom(dpy, "_DWM_MONOCLE", False);
 	netatom[NetActiveWindow] = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
 	netatom[NetSupported] = XInternAtom(dpy, "_NET_SUPPORTED", False);
 	netatom[NetWMName] = XInternAtom(dpy, "_NET_WM_NAME", False);

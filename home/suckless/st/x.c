@@ -102,7 +102,7 @@ typedef struct {
 	Drawable buf;
 	GlyphFontSpec *specbuf; /* font spec buffer used for rendering */
 	Atom xembed, wmdeletewin, netwmname, netwmiconname, netwmpid,
-	     netwmstate, netwmfullscreen;
+	     netwmstate, netwmfullscreen, dwmmonocle;
 	struct {
 		XIM xim;
 		XIC xic;
@@ -181,7 +181,7 @@ static void unmap(XEvent *);
 static void kpress(XEvent *);
 static void cmessage(XEvent *);
 static int loadtheme(void);
-static void xupdatefullscreen(void);
+static void xupdateopaque(void);
 static void resize(XEvent *);
 static void focus(XEvent *);
 static uint buttonmask(uint);
@@ -233,7 +233,7 @@ static DC dc;
 static XWindow xw;
 static XSelection xsel;
 static TermWindow win;
-static int isfullscreen; /* a fullscreen window has an opaque background */
+static int isopaque; /* fullscreen or monocle: an opaque background */
 
 /* Font Ring Cache */
 enum {
@@ -830,7 +830,7 @@ xloadbg(void)
 	if (xw.depth != 32)
 		return;
 
-	a = isfullscreen ? 1.0f : alpha;
+	a = isopaque ? 1.0f : alpha;
 	c = &dc.bg.color;
 	c->alpha = 0xffff * a;
 	c->red *= a;
@@ -1297,6 +1297,8 @@ xinit(int cols, int rows)
 	xw.netwmstate = XInternAtom(xw.dpy, "_NET_WM_STATE", False);
 	xw.netwmfullscreen = XInternAtom(xw.dpy, "_NET_WM_STATE_FULLSCREEN",
 			False);
+
+	xw.dwmmonocle = XInternAtom(xw.dpy, "_DWM_MONOCLE", False);
 
 	xw.netwmpid = XInternAtom(xw.dpy, "_NET_WM_PID", False);
 	XChangeProperty(xw.dpy, xw.win, xw.netwmpid, XA_CARDINAL, 32,
@@ -2174,13 +2176,14 @@ cmessage(XEvent *e)
 	}
 }
 
-/* A translucent terminal is hard to read with nothing but the wallpaper
- * behind it, so the background is opaque while the window is fullscreen. */
+/* A translucent terminal is hard to read with nothing but the wallpaper or
+ * other windows behind it, so the background is opaque while the window is
+ * fullscreen or in dwm's monocle layout. */
 void
-xupdatefullscreen(void)
+xupdateopaque(void)
 {
 	Atom type, *states;
-	int format, fullscreen = 0;
+	int format, opaque = 0;
 	ulong n, i, rem;
 	uchar *data = NULL;
 
@@ -2190,14 +2193,22 @@ xupdatefullscreen(void)
 		states = (Atom *)data;
 		for (i = 0; i < n; i++)
 			if (states[i] == xw.netwmfullscreen)
-				fullscreen = 1;
+				opaque = 1;
 	}
 	if (data)
 		XFree(data);
 
-	if (fullscreen == isfullscreen)
+	data = NULL;
+	if (XGetWindowProperty(xw.dpy, xw.win, xw.dwmmonocle, 0, 1, False,
+			XA_CARDINAL, &type, &format, &n, &rem, &data) == Success
+			&& type == XA_CARDINAL)
+		opaque = 1;
+	if (data)
+		XFree(data);
+
+	if (opaque == isopaque)
 		return;
-	isfullscreen = fullscreen;
+	isopaque = opaque;
 	xloadbg();
 	XSetWindowBackground(xw.dpy, xw.win, dc.bg.pixel);
 	redraw();
@@ -2206,8 +2217,8 @@ xupdatefullscreen(void)
 void
 resize(XEvent *e)
 {
-	/* window managers set the state before they resize the window */
-	xupdatefullscreen();
+	/* window managers set the state before they send this event */
+	xupdateopaque();
 
 	if (e->xconfigure.width == win.w && e->xconfigure.height == win.h)
 		return;
@@ -2243,6 +2254,8 @@ run(void)
 
 	ttyfd = ttynew(opt_line, shell, opt_io, opt_cmd);
 	cresize(w, h);
+	/* the loop above skipped what was set before the window was mapped */
+	xupdateopaque();
 
 	for (timeout = -1, drawing = 0, lastblink = (struct timespec){0};;) {
 		FD_ZERO(&rfd);
