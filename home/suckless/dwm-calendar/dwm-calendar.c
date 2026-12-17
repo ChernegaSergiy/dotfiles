@@ -22,9 +22,11 @@
 
 #include "drw.h"
 #include "util.h"
+#include "../theme.h"
 
-/* order of the colors in _DWM_PALETTE */
-enum { ColorBg, ColorFg, ColorBorder, ColorAccent, ColorOnAccent, ColorLast };
+/* the first colors of ThemeColors, in the same order */
+enum { ColorBg = ThemeBg, ColorFg = ThemeFg, ColorBorder = ThemeBorder,
+       ColorAccent = ThemeAccent, ColorOnAccent = ThemeOnAccent, ColorLast };
 enum { SchemeNorm, SchemeToday, SchemeAccent, SchemeLast };
 
 #include "config.h"
@@ -41,35 +43,18 @@ static int screen;
 static int cellw, rowh, pad, winw, winh;
 static int year, month;          /* shown, month is 0..11 */
 static struct tm today;
-static char palette[256];
+static ThemeColors theme;
 static const char *colors[ColorLast];
 
-/* Take the colors of the current theme. Programs started by dwm inherit the
- * DWM_* variables of the login theme, so the root property comes first. */
+/* Take the colors of the current theme file. */
 static void
 loadcolors(void)
 {
-	static const char *env[ColorLast] = {
-		"DWM_BG", "DWM_FG", "DWM_BORDER", "DWM_ACCENT", "DWM_ON_ACCENT",
-	};
-	XTextProperty prop;
-	char *tok;
-	const char *val;
 	int i;
 
-	for (i = 0; i < ColorLast; i++) {
-		val = getenv(env[i]);
-		colors[i] = val && *val ? val : defaultcolors[i];
-	}
-
-	if (!XGetTextProperty(dpy, root, &prop, XInternAtom(dpy, "_DWM_PALETTE", False))
-	    || !prop.value)
-		return;
-	snprintf(palette, sizeof palette, "%s", (char *)prop.value);
-	XFree(prop.value);
-	for (i = 0, tok = strtok(palette, " "); i < ColorLast && tok;
-	     i++, tok = strtok(NULL, " "))
-		colors[i] = tok;
+	theme_colors(&theme);
+	for (i = 0; i < ColorLast; i++)
+		colors[i] = theme.c[i];
 }
 
 static int

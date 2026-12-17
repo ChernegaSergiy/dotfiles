@@ -18,7 +18,7 @@ all: dwm-calendar
 dwm-calendar: ${OBJ}
 	${CC} -o $@ ${OBJ} ${LDFLAGS}
 
-dwm-calendar.o: dwm-calendar.c config.h drw.h util.h
+dwm-calendar.o: dwm-calendar.c config.h drw.h util.h ../theme.h
 drw.o: drw.c drw.h util.h
 util.o: util.c util.h
 
