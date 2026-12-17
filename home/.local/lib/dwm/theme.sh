@@ -23,17 +23,18 @@ ST_8 ST_9 ST_10 ST_11 ST_12 ST_13 ST_14 ST_15"
 # Export the colors of theme $1. Fails if its palette cannot be read or
 # parsed.
 theme_load() {
-    _theme_i=0
-    while [ "$_theme_i" -lt 16 ]; do
-        unset "ST_$_theme_i"
-        _theme_i=$((_theme_i + 1))
-    done
     [ -r "$theme_dir/$1.theme" ] || return 1
     # parse in a subshell, so a malformed palette can neither abort this
     # shell (POSIX sh exits on a special builtin error) nor load partially
     # while reporting success
     # shellcheck source=/dev/null
     ( . "$theme_dir/$1.theme" ) || return 1
+    # a theme that lacks an ST_ color must not inherit it from the last one
+    _theme_i=0
+    while [ "$_theme_i" -lt 16 ]; do
+        unset "ST_$_theme_i"
+        _theme_i=$((_theme_i + 1))
+    done
     set -a
     # shellcheck source=/dev/null
     . "$theme_dir/$1.theme"
