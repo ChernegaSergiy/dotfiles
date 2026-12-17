@@ -3,6 +3,7 @@
 .POSIX:
 
 include config.mk
+THEME = $(firstword $(wildcard theme.h ../theme.h))
 
 SRC = st.c x.c sixel.c sixel_hls.c
 OBJ = $(SRC:.c=.o)
@@ -13,10 +14,10 @@ config.h:
 	cp config.def.h config.h
 
 .c.o:
-	$(CC) $(STCFLAGS) -c $<
+	$(CC) $(STCFLAGS) -c -I.. $<
 
 st.o: config.h st.h win.h sixel.h
-x.o: arg.h config.h st.h win.h sixel.h ../theme.h
+x.o: arg.h config.h st.h win.h sixel.h $(THEME)
 sixel.o: st.h sixel.h sixel_hls.h
 sixel_hls.o: sixel_hls.h
 
@@ -30,7 +31,7 @@ clean:
 
 dist: clean
 	mkdir -p st-$(VERSION)
-	cp -R FAQ LEGACY TODO LICENSE Makefile README config.mk\
+	cp -R $(THEME) sixel.h sixel_hls.h FAQ LEGACY TODO LICENSE Makefile README config.mk\
 		config.def.h st.info st.1 arg.h st.h win.h $(SRC)\
 		st-$(VERSION)
 	tar -cf - st-$(VERSION) | gzip > st-$(VERSION).tar.gz

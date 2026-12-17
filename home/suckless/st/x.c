@@ -24,7 +24,7 @@ char *argv0;
 #include "st.h"
 #include "win.h"
 #include "sixel.h"
-#include "../theme.h"
+#include "theme.h"
 
 /* types used in config.h */
 typedef struct {
