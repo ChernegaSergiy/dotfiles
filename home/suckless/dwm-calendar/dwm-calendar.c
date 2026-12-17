@@ -250,6 +250,10 @@ refreshdate(void)
 	if (now == (time_t)-1 || !localtime_r(&now, &local))
 		return 60000;
 	if (local.tm_year != today.tm_year || local.tm_yday != today.tm_yday) {
+		if (year == today.tm_year + 1900 && month == today.tm_mon) {
+			year = local.tm_year + 1900;
+			month = local.tm_mon;
+		}
 		today = local;
 		draw();
 	}
