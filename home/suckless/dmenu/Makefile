@@ -2,7 +2,7 @@
 # See LICENSE file for copyright and license details.
 
 include config.mk
-THEME = $(firstword $(wildcard theme.h ../theme.h))
+THEMEDIR = ..
 
 SRC = drw.c dmenu.c stest.c util.c
 OBJ = $(SRC:.c=.o)
@@ -10,12 +10,12 @@ OBJ = $(SRC:.c=.o)
 all: dmenu stest
 
 .c.o:
-	$(CC) -c $(CFLAGS) -I.. $<
+	$(CC) -c $(CFLAGS) -I$(THEMEDIR) $<
 
 config.h:
 	cp config.def.h $@
 
-$(OBJ): arg.h config.h config.mk drw.h $(THEME)
+$(OBJ): arg.h config.h config.mk drw.h $(THEMEDIR)/theme.h
 
 dmenu: dmenu.o drw.o util.o
 	$(CC) -o $@ dmenu.o drw.o util.o $(LDFLAGS)
@@ -28,9 +28,10 @@ clean:
 
 dist: clean
 	mkdir -p dmenu-$(VERSION)
-	cp $(THEME) LICENSE Makefile README arg.h config.def.h config.mk dmenu.1\
+	cp $(THEMEDIR)/theme.h LICENSE README arg.h config.def.h config.mk dmenu.1\
 		drw.h util.h dmenu_path dmenu_run stest.1 $(SRC)\
 		dmenu-$(VERSION)
+	sed 's/^THEMEDIR = .*/THEMEDIR = ./' Makefile > dmenu-$(VERSION)/Makefile
 	tar -cf dmenu-$(VERSION).tar dmenu-$(VERSION)
 	gzip dmenu-$(VERSION).tar
 	rm -rf dmenu-$(VERSION)
