@@ -16,7 +16,7 @@ config.h:
 	$(CC) $(STCFLAGS) -c $<
 
 st.o: config.h st.h win.h sixel.h
-x.o: arg.h config.h st.h win.h sixel.h
+x.o: arg.h config.h st.h win.h sixel.h ../theme.h
 sixel.o: st.h sixel.h sixel_hls.h
 sixel_hls.o: sixel_hls.h
 

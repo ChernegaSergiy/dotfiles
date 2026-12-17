@@ -24,6 +24,7 @@ char *argv0;
 #include "st.h"
 #include "win.h"
 #include "sixel.h"
+#include "../theme.h"
 
 /* types used in config.h */
 typedef struct {
@@ -2345,136 +2346,61 @@ usage(void)
 }
 
 static int
-ishex(const char *s)
-{
-	int i;
-
-	if (!s || s[0] != '#' || strlen(s) != 7)
-		return 0;
-	for (i = 1; i < 7; i++)
-		if (!isxdigit((unsigned char)s[i]))
-			return 0;
-	return 1;
-}
-
-static int
 themeerror(const char *msg, const char *arg)
 {
 	fprintf(stderr, "st: %s%s\n", msg, arg);
 	return -1;
 }
 
-/* Read ST_0..ST_15, DWM_ST_FG, DWM_ST_BG and DWM_ACCENT from the current
- * wallpaper theme. There is no built-in palette. On failure the palette
- * loaded before stays in place and -1 is returned. */
+/* The colors of the terminal in a theme file: ST_0..ST_15 and then
+ * DWM_ST_FG, DWM_ST_BG and DWM_ACCENT. */
+typedef struct {
+	char pal[19][8];
+	int got[19];
+} ThemeSlots;
+
+static void
+themeslot(const char *key, const char *val, void *arg)
+{
+	ThemeSlots *t = arg;
+	int i, n;
+
+	if (sscanf(key, "ST_%d", &n) == 1 && n >= 0 && n <= 15
+	&& strlen(key) == (n < 10 ? 4u : 5u))
+		i = n;
+	else if (!strcmp(key, "DWM_ST_FG"))
+		i = 16;
+	else if (!strcmp(key, "DWM_ST_BG"))
+		i = 17;
+	else if (!strcmp(key, "DWM_ACCENT"))
+		i = 18;
+	else
+		return;
+	memcpy(t->pal[i], val, sizeof t->pal[i]);
+	t->got[i] = 1;
+}
+
+/* Read the palette from the current theme. There is no built-in palette.
+ * On failure the palette loaded before stays in place and -1 is returned. */
 int
 loadtheme(void)
 {
 	static char slot[19][8];
-	char pal[19][8];
-	char path[1024], line[1024], key[32], val[8];
-	const char *home = getenv("HOME");
-	const char *cache = getenv("XDG_CACHE_HOME");
-	char name[128], *p, *nl;
-	FILE *f;
-	int got[19] = {0};
-	int i, n, ok;
-	size_t klen, vlen;
+	ThemeSlots t = {0};
+	char path[1100];
+	int i;
 
-	if (!home || !home[0])
-		return themeerror("HOME is unset", "");
-	if (cache && cache[0])
-		snprintf(path, sizeof path, "%s/dwm-wallpaper", cache);
-	else
-		snprintf(path, sizeof path, "%s/.cache/dwm-wallpaper", home);
-	f = fopen(path, "r");
-	ok = f && fgets(name, sizeof name, f);
-	if (f)
-		fclose(f);
-	if (!ok)
+	if (theme_current_path(path, sizeof path) < 0)
 		return themeerror("cannot read the current theme", "");
-	if ((nl = strchr(name, '\n')))
-		*nl = '\0';
-	if (!name[0])
-		return themeerror("invalid theme name", "");
-	for (i = 0; name[i]; i++)
-		if (!isalnum((unsigned char)name[i]) && name[i] != '-'
-		&& name[i] != '_' && name[i] != '.')
-			return themeerror("invalid theme name", "");
-
-	snprintf(path, sizeof path, "%s/.local/share/backgrounds/%s.theme",
-		home, name);
-	if (!(f = fopen(path, "r")))
+	if (theme_read(path, themeslot, &t) < 0)
 		return themeerror("cannot read ", path);
-	while (fgets(line, sizeof line, f)) {
-		p = line;
-		while (*p) {
-			while (*p && isspace((unsigned char)*p))
-				p++;
-			if (!*p || *p == '#')
-				break;
-			klen = 0;
-			while (*p && *p != '=' && !isspace((unsigned char)*p)
-			&& klen + 1 < sizeof key)
-				key[klen++] = *p++;
-			key[klen] = '\0';
-			if (*p != '=') {
-				while (*p && !isspace((unsigned char)*p))
-					p++;
-				continue;
-			}
-			p++;
-			vlen = 0;
-			ok = 1;
-			if (*p == '\'' || *p == '"') {
-				char q = *p++;
-
-				while (*p && *p != q) {
-					if (vlen + 1 >= sizeof val)
-						ok = 0;
-					else
-						val[vlen++] = *p;
-					p++;
-				}
-				if (*p == q)
-					p++;
-			} else {
-				while (*p && !isspace((unsigned char)*p)) {
-					if (vlen + 1 >= sizeof val)
-						ok = 0;
-					else
-						val[vlen++] = *p;
-					p++;
-				}
-			}
-			if (!ok)
-				continue;
-			val[vlen] = '\0';
-			if (!ishex(val))
-				continue;
-			if (sscanf(key, "ST_%d", &n) == 1 && n >= 0 && n <= 15
-			&& strlen(key) == (n < 10 ? 4u : 5u))
-				i = n;
-			else if (!strcmp(key, "DWM_ST_FG"))
-				i = 16;
-			else if (!strcmp(key, "DWM_ST_BG"))
-				i = 17;
-			else if (!strcmp(key, "DWM_ACCENT"))
-				i = 18;
-			else
-				continue;
-			memcpy(pal[i], val, sizeof pal[i]);
-			got[i] = 1;
-		}
-	}
-	fclose(f);
 	for (i = 0; i < 16; i++)
-		if (!got[i])
-			return themeerror("missing an ST_ color in theme ", name);
-	if (!got[16] || !got[17] || !got[18])
-		return themeerror("missing a terminal color in theme ", name);
+		if (!t.got[i])
+			return themeerror("missing an ST_ color in theme ", path);
+	if (!t.got[16] || !t.got[17] || !t.got[18])
+		return themeerror("missing a terminal color in theme ", path);
 
-	memcpy(slot, pal, sizeof slot);
+	memcpy(slot, t.pal, sizeof slot);
 	for (i = 0; i < 16; i++)
 		colorname[i] = slot[i];
 	colorname[defaultfg] = slot[16];
