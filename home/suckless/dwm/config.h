@@ -14,15 +14,10 @@ static const char *fonts[] = {
 	"monospace:size=10",
 };
 static const char dmenufont[]       = "JetBrainsMono Nerd Font Mono:size=10";
-static const char col_gray1[]       = "#192039";
-static const char col_gray2[]       = "#393444";
-static const char col_gray3[]       = "#d8d5df";
-static const char col_gray4[]       = "#11182e";
-static const char col_cyan[]        = "#9badff";
 static const char *colors[][3]      = {
 	/*               fg         bg         border   */
-	[SchemeNorm] = { col_gray3, col_gray1, col_gray2 },
-	[SchemeSel]  = { col_gray4, col_cyan,  col_cyan  },
+	[SchemeNorm] = { THEME_FALLBACK_FG, THEME_FALLBACK_BG, THEME_FALLBACK_BORDER },
+	[SchemeSel]  = { THEME_FALLBACK_ON_ACCENT, THEME_FALLBACK_ACCENT, THEME_FALLBACK_ACCENT },
 };
 
 /* tagging */
@@ -123,6 +118,7 @@ static const Button buttons[] = {
 	{ ClkLtSymbol,          0,              Button1,        setlayout,      {0} },
 	{ ClkLtSymbol,          0,              Button3,        setlayout,      {.v = &layouts[2]} },
 	{ ClkWinTitle,          0,              Button2,        zoom,           {0} },
+	{ ClkStatusText,        0,              Button1,        spawn,          SHCMD("dwm-calendar") },
 	{ ClkStatusText,        0,              Button2,        spawn,          {.v = termcmd } },
 	{ ClkClientWin,         MODKEY,         Button1,        movemouse,      {0} },
 	{ ClkClientWin,         MODKEY,         Button2,        togglefloating, {0} },

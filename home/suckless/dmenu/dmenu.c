@@ -19,6 +19,7 @@
 
 #include "drw.h"
 #include "util.h"
+#include "theme.h"
 
 /* macros */
 #define INTERSECT(x,y,w,h,r)  (MAX(0, MIN((x)+(w),(r).x_org+(r).width)  - MAX((x),(r).x_org)) \
@@ -730,17 +731,15 @@ usage(void)
 int
 main(int argc, char *argv[])
 {
+	static ThemeColors theme;
 	XWindowAttributes wa;
 	int i, fast = 0;
 
-	if (getenv("DWM_BG"))
-		colors[SchemeNorm][1] = getenv("DWM_BG");
-	if (getenv("DWM_FG"))
-		colors[SchemeNorm][0] = getenv("DWM_FG");
-	if (getenv("DWM_ACCENT"))
-		colors[SchemeSel][1] = getenv("DWM_ACCENT");
-	if (getenv("DWM_ON_ACCENT"))
-		colors[SchemeSel][0] = getenv("DWM_ON_ACCENT");
+	theme_colors(&theme);
+	colors[SchemeNorm][0] = theme.c[ThemeFg];
+	colors[SchemeNorm][1] = theme.c[ThemeBg];
+	colors[SchemeSel][0] = theme.c[ThemeOnAccent];
+	colors[SchemeSel][1] = theme.c[ThemeAccent];
 
 	for (i = 1; i < argc; i++)
 		/* these options take no arguments */

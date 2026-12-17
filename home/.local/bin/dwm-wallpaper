@@ -43,7 +43,7 @@ remember() {
     echo "$1" >"$theme_current_file"
 }
 
-# Switch to theme $1. dwm watches _DWM_PALETTE and recolors itself.
+# Switch to theme $1. dwm re-reads the theme file when _DWM_PALETTE changes.
 apply() {
     load "$1" || {
         echo "dwm-wallpaper: no theme '$1'" >&2
@@ -55,8 +55,7 @@ apply() {
         return 1
     }
     remember "$1"
-    xprop -root -f _DWM_PALETTE 8u -set _DWM_PALETTE \
-        "$DWM_BG $DWM_FG $DWM_BORDER $DWM_ACCENT $DWM_ON_ACCENT $DWM_ST_BG $DWM_ST_FG"
+    xprop -root -f _DWM_PALETTE 8u -set _DWM_PALETTE "$1"
     if command -v dbus-update-activation-environment >/dev/null 2>&1; then
         # shellcheck disable=SC2086
         dbus-update-activation-environment --systemd $theme_vars

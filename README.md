@@ -2,7 +2,11 @@
 
 [![License: CSSM Unlimited License v2.0](https://img.shields.io/badge/License-CSSM%20Unlimited%20License%20v2.0-blue.svg?logo=opensourceinitiative)](LICENSE)
 
-The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The st build includes ring-buffer scrollback and SIXEL graphics support.
+A dwm desktop where the theme file supplies colors to the theme-aware programs and session scripts.
+
+- `home/` mirrors the layout of your home directory.
+Most programs in `home/suckless/` come with source code and a `config.h` used to build them.
+- The st build has ring-buffer scrollback and SIXEL graphics.
 
 ## Screenshots
 
@@ -16,14 +20,41 @@ The `home/` directory mirrors the layout of your home directory. Each component 
 | **Viewers** | **Browser** |
 | ![Zathura PDF viewer and feh image viewer](docs/screenshots/06-zathura.png) | ![Firefox in dwm](docs/screenshots/07-firefox.png) |
 
-## Restore the setup
+## Programs
 
-For a new account, copy the contents of `home/` into your home directory, preserving executable permissions. For an existing account, compare the files before copying them. To build the programs, you need a C compiler, make, `pkg-config`, the X11 development headers specified in each component’s `config.mk`, and `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
+| Program | What it does |
+| --- | --- |
+| `dwm` | Window manager and status bar |
+| `st` | Terminal |
+| `dmenu` | Launcher |
+| `slstatus` | Text in the status bar |
+| `slock` | Screen locker |
+| `dwm-calendar` | Month calendar that drops down below the bar |
+| `dwm-greeter` | Login screen for `greetd` |
+| `yazi-fm1` | Lets other programs open Yazi on a given file through D-Bus |
+| `theme.h` | Header that reads the current theme file (not a program) |
+
+## Installation
+
+### Requirements
+
+- A C compiler, `make` and `pkg-config`.
+- The X11 development packages listed in each program's `config.mk` or `Makefile`. Both `dwm-calendar` and `dwm-greeter` require Xft and fontconfig. `dwm-calendar` also requires Xinerama.
+- The `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
+
+### Copy the files
+
+- **New account:** copy the contents of `home/` into your home directory and keep the executable permissions.
+- **Existing account:** compare the files before you copy them.
+
+The programs include `../theme.h`, so `home/suckless/theme.h` must stay next to them in `~/suckless/`.
+
+### Build and install
 
 ```sh
 make -C ~/suckless/dwm
 install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm
-for app in dmenu st slstatus yazi-fm1; do
+for app in dmenu dwm-calendar st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
 make -C ~/suckless/slock
@@ -32,19 +63,107 @@ make -C ~/suckless/dwm-greeter
 sudo make -C ~/suckless/dwm-greeter install
 ```
 
-Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/` to register the session with your display manager. The entry launches `~/.local/bin/dwm-start` from the home directory of the user signing in. Check that the network interface and battery names in `slstatus/config.h` match your hardware.
+### Register the session
 
-To enable natural scrolling and tap-to-click for touchpads in X11, run the following from the repository root and start a new X11 session:
+1. Install `system/usr/share/xsessions/dwm.desktop` in `/usr/share/xsessions/`. The entry runs `~/.local/bin/dwm-start` from the home directory of the user who signs in.
+2. In `slstatus/config.h`, check that the network interface and battery names match your hardware.
+
+### Touchpad (optional)
+
+To get natural scrolling and tap-to-click in X11, run this from the repository root and start a new X11 session:
 
 ```sh
 sudo install -Dm644 system/etc/X11/xorg.conf.d/30-touchpad.conf /etc/X11/xorg.conf.d/30-touchpad.conf
 ```
 
-## Session components
+## Session
 
-The session starts through `~/.local/bin/dwm-start`. The dwm bar uses JetBrains Mono for text and Symbols Nerd Font for icons. The session also uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals (`home/.config/xdg-desktop-portal/portals.conf` sets `default=gtk`), and cmd-polkit-agent with the `dwm-askpass` prompt, which needs `jq`. `dwm-start` also exports `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_*`, and the active `DWM_*` palette to DBus and `systemd --user` via `dbus-update-activation-environment --systemd`. `dwm-start`, `dwm-wallpaper` and `dwm-askpass` load the palette through `~/.local/lib/dwm/theme.sh`. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
+`~/.local/bin/dwm-start` starts the session. It picks a theme, passes the environment on to D-Bus and `systemd --user`, and then starts these programs:
 
-The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts run `dwm-screenshot area` or `dwm-screenshot full`, which uses maim, xclip and notify-send.
+- `picom`, if it is installed.
+- `setxkbmap` with the `us` and `ua` layouts.
+- `dwm-wallpaper`, which sets the wallpaper and recolors the session.
+- `udiskie` for removable drives.
+- `cmd-polkit-agent` with the `dwm-askpass` prompt.
+- The XDG desktop portals (`home/.config/xdg-desktop-portal/portals.conf` sets `default=gtk`).
+- `xss-lock`, which runs `slock` on suspend and screensaver events.
+- `slstatus`.
+- `dwm`, which replaces the script and ends the session when it exits.
+
+The environment that `dwm-start` passes on holds `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP` and the theme palette. D-Bus and `systemd --user` need it for `yazi-fm1`, the desktop portals and Flatpak apps.
+
+### Scripts
+
+All of them are in `~/.local/bin/`.
+
+| Script | What it does |
+| --- | --- |
+| `dwm-start` | Starts the session |
+| `dwm-wallpaper` | Switches the wallpaper and the theme |
+| `dwm-theme-dunst` | Restarts Dunst in the colors of the theme |
+| `dwm-theme-st` | Recolors the open st terminals |
+| `dwm-askpass` | Password prompt for `cmd-polkit-agent`, built on dmenu; needs `jq` |
+| `dwm-screenshot` | Takes a screenshot with `area` or `full`; uses `maim`, `xclip` and `notify-send` |
+| `dwm-volume`, `dwm-brightness` | Volume and brightness keys; they use `wpctl`, `brightnessctl` and `dunstify` |
+
+The media keys also use `playerctl`.
+
+### Fonts and polkit
+
+- The dwm bar uses JetBrains Mono for text and Symbols Nerd Font for icons.
+- The session also uses JetBrainsMono Nerd Font Mono.
+- The original setup uses `cmd-polkit` built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
+
+## Themes
+
+A theme is a pair of files in `~/.local/share/backgrounds/`: `name.png` and `name.theme`. The `.theme` file is the only place where colors are written down. The bundled theme is `pastel-indigo`.
+
+### Switching
+
+```sh
+dwm-wallpaper                # a random theme
+dwm-wallpaper pastel-indigo  # a given theme
+dwm-wallpaper loop           # a random theme every 15 minutes
+```
+
+- `loop` waits `WALLPAPER_INTERVAL` seconds if that variable is set. It is commented out in `dwm-start`; enable it there or run it by hand.
+- `dwm-start` applies the login theme with the same command.
+- If the wallpaper cannot be set, the previous theme stays current.
+- `dwm-wallpaper` needs `xprop`.
+
+### What a switch does
+
+1. `feh` sets the wallpaper, and the name of the theme goes to `${XDG_CACHE_HOME:-$HOME/.cache}/dwm-wallpaper`.
+2. `dwm-wallpaper` writes the name to the `_DWM_PALETTE` property of the root window. dwm sees the change, reads the theme file again and recolors the bar and the borders.
+3. `dwm-theme-dunst` restarts Dunst, and `dwm-theme-st` recolors the open st terminals.
+4. The `DWM_*` palette goes to D-Bus and `systemd --user`.
+
+Programs that start later (dmenu, dwm-calendar, st) read the theme file when they start.
+
+### Who reads the theme file
+
+| Reader | How |
+| --- | --- |
+| dwm, dmenu, dwm-calendar, st, dwm-greeter | `home/suckless/theme.h` |
+| `dwm-start`, `dwm-wallpaper`, `dwm-askpass` and the other scripts | `~/.local/lib/dwm/theme.sh` |
+
+The C programs use a built-in dark palette when no theme can be read at startup.
+`st` also uses defaults for individual missing or invalid colors. If a later
+reload fails or finds no usable terminal colors, `st` keeps its previous palette.
+
+### Keys of a theme file
+
+| Keys | Used for |
+| --- | --- |
+| `DWM_BG`, `DWM_FG`, `DWM_BORDER`, `DWM_ACCENT`, `DWM_ON_ACCENT` | dwm, dmenu, dwm-calendar, the greeter |
+| `DWM_ST_BG`, `DWM_ST_FG` | Terminal background and text |
+| `ST_0` ... `ST_15` | Terminal ANSI palette |
+| `DUNST_FRAME`, `DUNST_FG`, `DUNST_CRITICAL_FG` | Notifications |
+| `GREETER_ERROR` | Error text of the greeter |
+
+### Add a theme
+
+Put `name.png` and `name.theme` in `~/.local/share/backgrounds/`. Use an existing `.theme` file as a template.
 
 ## Keyboard and mouse shortcuts
 
@@ -110,11 +229,92 @@ Screenshots are saved to `~/Pictures` and copied to the clipboard.
 | `Alt` + left / right click on a tag | Move the window to the tag / add or remove the tag |
 | Left / right click on the layout symbol | Previous layout / monocle layout |
 | Middle click on the window title | Move the window to the master area |
+| Left click on the status text | Open the calendar |
 | Middle click on the status text | Open a terminal |
+
+## Calendar
+
+`home/suckless/dwm-calendar/` is a month calendar built with `drw.c`. It drops down below the bar in the colors of the current theme. Left-click the status text to open it.
+
+| Key | Action |
+| --- | --- |
+| Left / Right arrow, scroll wheel | Change the month |
+| Up / Down arrow | Change the year |
+| `Home` | Return to today |
+| `Escape`, `q`, a click outside | Close |
+
+## Greeter
+
+`home/suckless/dwm-greeter/` is a `greetd` greeter written in C and built with the `drw.c` of dwm.
+
+### What it shows
+
+- A top bar with the host name, battery, keyboard layout and clock.
+- A filterable menu at the bottom. It lists the X11 and Wayland sessions it finds, custom commands, users, themes, `reboot` and `poweroff`.
+- Password entry without any echo.
+- A `--preview` mode.
+
+### Source files
+
+| File | Contents |
+| --- | --- |
+| `greetd.c` | The `greetd` client |
+| `session.c` | Session discovery and start commands |
+| `dwm-greeter.c` | The interface |
+
+### Colors
+
+The greeter takes its colors from the `.theme` file of each background. `GREETER_ERROR` sets the color of the error text. It defaults to `#f38ba8`, which suits dark themes.
+
+### Run it with `greetd`
+
+1. Install `dwm-greeter` and `dwm-xinit` with `sudo make -C ~/suckless/dwm-greeter install`. `dwm-xinit` avoids the `startx` SELinux domain transitions under `greetd`.
+2. Copy the `.png` and `.theme` files of your backgrounds to `/usr/local/share/dwm-greeter/backgrounds/`.
+3. Copy JetBrains Mono and Symbols Nerd Font to `/usr/local/share/fonts/`.
+4. Set the command in `/etc/greetd/config.toml`:
+
+```toml
+command = "/usr/local/bin/dwm-xinit /usr/local/bin/dwm-greeter"
+```
+
+## File manager
+
+Yazi is configured in `home/.config/yazi/`.
+
+| File | Purpose |
+| --- | --- |
+| `yazi.toml` | Opens images with `feh` and PDFs with `zathura` |
+| `theme.toml` | Matches the Powerlevel10k separators and status bar colors |
+| `init.lua` | Draws the space indicator padding at full cell height without interfering with glyph padding, if you customize it |
+
+Zathura is configured in `home/.config/zathura/zathurarc`.
+
+### Default applications
+
+| File | Purpose |
+| --- | --- |
+| `home/.config/mimeapps.list` | Default handlers: `yazi.desktop` for directories, `feh.desktop` for images, `org.pwmt.zathura-pdf-poppler.desktop` for PDFs |
+| `home/.local/share/applications/yazi.desktop` | Opens directories with `st -e yazi %f` |
+| `home/.local/share/applications/feh.desktop` | Opens images with `feh` |
+| `home/.local/share/dbus-1/services/org.freedesktop.FileManager1.service` | Lets `yazi-fm1` answer D-Bus `ShowItems` requests, so Yazi opens on the target file |
+
+### Previews
+
+Previews render in `st` through SIXEL.
+
+- Images and PDFs: PDF pages need `pdftoppm` from `poppler-utils`.
+- Archives: `7z`.
+- JSON: `jq`.
+
+### Optional tools
+
+The search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find` and `ripgrep`.
 
 ## Shell
 
-The shell setup uses Zsh with Oh My Zsh, the Powerlevel10k theme, the bundled `git` plugin, and zsh-syntax-highlighting sourced from `~/zsh-syntax-highlighting/`. The shell and prompt settings are in `home/.zshrc` and `home/.p10k.zsh`. Install these components before copying the files, because the Oh My Zsh installer replaces an existing `~/.zshrc`:
+The setup uses Zsh with Oh My Zsh, the Powerlevel10k theme, the bundled `git` plugin and zsh-syntax-highlighting from `~/zsh-syntax-highlighting/`. The settings are in `home/.zshrc` and `home/.p10k.zsh`.
+
+Install the components before you copy the files, because the Oh My Zsh installer replaces an existing `~/.zshrc`:
 
 ```sh
 sudo dnf install zsh git curl
@@ -123,25 +323,7 @@ git clone --depth=1 https://github.com/romkatv/powerlevel10k.git ~/.oh-my-zsh/cu
 git clone --depth=1 https://github.com/zsh-users/zsh-syntax-highlighting.git ~/zsh-syntax-highlighting
 ```
 
-The configuration also loads NVM and the system command-not-found handler when available. It adds `~/.local/bin` to `PATH`.
-
-## File manager
-
-Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init.lua`). `theme.toml` matches the Powerlevel10k separators and status bar colors, while `init.lua` renders space indicator padding at full cell height without interfering with glyph padding if customized.
-
-`yazi.toml` opens images with `feh` and PDFs with `zathura` (configured in `home/.config/zathura/zathurarc`). `home/.config/mimeapps.list` sets the default MIME handlers (`yazi.desktop` for `inode/directory`, `feh.desktop` via `home/.local/share/applications/feh.desktop` for images, and `org.pwmt.zathura-pdf-poppler.desktop` for PDFs), while `home/.local/share/applications/yazi.desktop` launches `st -e yazi %f` for directories (`home/suckless/yazi-fm1/` and `home/.local/share/dbus-1/services/org.freedesktop.FileManager1.service` handle DBus `ShowItems` requests so Yazi opens directly on the target file). Inline image and PDF previews render in `st` via SIXEL (PDF previews use `pdftoppm` from `poppler-utils`; archive and JSON previews use `7z` and `jq`). Optional search and jump actions (`z`, `Z`, `s`, `S`) use `fzf`, `zoxide`, `fd-find`, and `ripgrep`.
-
-## Wallpaper
-
-At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar and borders, Dunst (through `dwm-theme-dunst`), the password prompt, and open st terminals (through `dwm-theme-st`); new dmenu and st windows use the new colors. A theme file supplies the terminal ANSI palette as `ST_0` through `ST_15`, and st reads that file directly. This requires `xprop`. If the wallpaper cannot be set, the previous theme stays current. `dwm-start` applies the login theme with the same command.
-
-Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper pastel-indigo` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
-
-## Greeter
-
-`home/suckless/dwm-greeter/` is a pure-C `greetd` greeter built with `dwm`'s `drw.c`. It renders a top status bar (`hostname`, battery, XKB layout, clock) and a filterable bottom dropdown menu covering discovered X11/Wayland sessions, custom commands, user/theme selection, and `reboot`/`poweroff`, with invisible password entry and a `--preview` mode. The greetd client is in `greetd.c`, session discovery and start commands are in `session.c`, and the interface is in `dwm-greeter.c`. The greeter takes its colors from the `.theme` file of each background; `GREETER_ERROR` sets the error text color and defaults to `#f38ba8`, which suits dark themes.
-
-To run it with `greetd`, install `dwm-greeter` and `dwm-xinit` (`sudo make -C ~/suckless/dwm-greeter install`; `dwm-xinit` avoids `startx` SELinux domain transitions under `greetd`), copy `.png`/`.theme` backgrounds to `/usr/local/share/dwm-greeter/backgrounds/` (and JetBrains Mono and Symbols Nerd Font to `/usr/local/share/fonts/`), and configure `/etc/greetd/config.toml` with `command = "/usr/local/bin/dwm-xinit /usr/local/bin/dwm-greeter"`.
+The configuration adds `~/.local/bin` to `PATH`. It also loads NVM and the system command-not-found handler when they are available.
 
 ## Contributing
 

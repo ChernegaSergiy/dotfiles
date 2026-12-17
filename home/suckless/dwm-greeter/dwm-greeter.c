@@ -25,6 +25,7 @@
 #include "greetd.h"
 #include "session.h"
 #include "util.h"
+#include "../theme.h"
 
 #define BACKGROUNDS_SYS "/usr/local/share/dwm-greeter/backgrounds"
 #define STATE_SYS       "/var/lib/greetd/dwm-greeter-state"
@@ -58,13 +59,13 @@ static int nusers;
 
 static Theme cur_theme = {
 	.name = "default",
-	.bg = "#192039",
-	.fg = "#d8d5df",
-	.border = "#393444",
-	.accent = "#9badff",
-	.on_accent = "#11182e",
-	.st_bg = "#151b30",
-	.st_fg = "#e4e0e9",
+	.bg = THEME_FALLBACK_BG,
+	.fg = THEME_FALLBACK_FG,
+	.border = THEME_FALLBACK_BORDER,
+	.accent = THEME_FALLBACK_ACCENT,
+	.on_accent = THEME_FALLBACK_ON_ACCENT,
+	.st_bg = THEME_FALLBACK_ST_BG,
+	.st_fg = THEME_FALLBACK_ST_FG,
 	.error = "#f38ba8",
 };
 
@@ -172,78 +173,33 @@ run_wait(char *const argv[])
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-static int
-is_hex_color(const char *s)
-{
-	return s && s[0] == '#' && strlen(s) == 7 &&
-		strspn(s + 1, "0123456789abcdefABCDEF") == 6;
-}
-
 static void
-parse_theme_tokens(const char *line, Theme *t)
+theme_key(const char *key, const char *val, void *arg)
 {
-	const char *p = line;
+	Theme *t = arg;
 
-	while (*p) {
-		char key[32], val[32];
-		size_t klen = 0, vlen = 0;
-
-		while (*p && isspace((unsigned char)*p))
-			p++;
-		if (!*p || *p == '#')
-			break;
-		while (*p && *p != '=' && !isspace((unsigned char)*p) && klen + 1 < sizeof key)
-			key[klen++] = *p++;
-		key[klen] = '\0';
-		if (*p != '=') {
-			while (*p && !isspace((unsigned char)*p))
-				p++;
-			continue;
-		}
-		p++;
-		if (*p == '\'' || *p == '"') {
-			char q = *p++;
-			while (*p && *p != q && vlen + 1 < sizeof val)
-				val[vlen++] = *p++;
-			if (*p == q)
-				p++;
-		} else {
-			while (*p && !isspace((unsigned char)*p) && vlen + 1 < sizeof val)
-				val[vlen++] = *p++;
-		}
-		val[vlen] = '\0';
-		if (!is_hex_color(val))
-			continue;
-		if (strcmp(key, "DWM_BG") == 0)
-			copy_trunc(t->bg, sizeof t->bg, val);
-		else if (strcmp(key, "DWM_FG") == 0)
-			copy_trunc(t->fg, sizeof t->fg, val);
-		else if (strcmp(key, "DWM_BORDER") == 0)
-			copy_trunc(t->border, sizeof t->border, val);
-		else if (strcmp(key, "DWM_ACCENT") == 0)
-			copy_trunc(t->accent, sizeof t->accent, val);
-		else if (strcmp(key, "DWM_ON_ACCENT") == 0)
-			copy_trunc(t->on_accent, sizeof t->on_accent, val);
-		else if (strcmp(key, "DWM_ST_BG") == 0)
-			copy_trunc(t->st_bg, sizeof t->st_bg, val);
-		else if (strcmp(key, "DWM_ST_FG") == 0)
-			copy_trunc(t->st_fg, sizeof t->st_fg, val);
-		else if (strcmp(key, "GREETER_ERROR") == 0)
-			copy_trunc(t->error, sizeof t->error, val);
-	}
+	if (strcmp(key, "DWM_BG") == 0)
+		copy_trunc(t->bg, sizeof t->bg, val);
+	else if (strcmp(key, "DWM_FG") == 0)
+		copy_trunc(t->fg, sizeof t->fg, val);
+	else if (strcmp(key, "DWM_BORDER") == 0)
+		copy_trunc(t->border, sizeof t->border, val);
+	else if (strcmp(key, "DWM_ACCENT") == 0)
+		copy_trunc(t->accent, sizeof t->accent, val);
+	else if (strcmp(key, "DWM_ON_ACCENT") == 0)
+		copy_trunc(t->on_accent, sizeof t->on_accent, val);
+	else if (strcmp(key, "DWM_ST_BG") == 0)
+		copy_trunc(t->st_bg, sizeof t->st_bg, val);
+	else if (strcmp(key, "DWM_ST_FG") == 0)
+		copy_trunc(t->st_fg, sizeof t->st_fg, val);
+	else if (strcmp(key, "GREETER_ERROR") == 0)
+		copy_trunc(t->error, sizeof t->error, val);
 }
 
 static void
 load_theme_file(const char *path, Theme *t)
 {
-	FILE *f = fopen(path, "r");
-	char buf[512];
-
-	if (!f)
-		return;
-	while (fgets(buf, sizeof buf, f))
-		parse_theme_tokens(buf, t);
-	fclose(f);
+	theme_read(path, theme_key, t);
 }
 
 static void

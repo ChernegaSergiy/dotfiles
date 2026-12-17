@@ -43,6 +43,7 @@
 
 #include "drw.h"
 #include "util.h"
+#include "theme.h"
 
 /* macros */
 #define BUTTONMASK              (ButtonPressMask|ButtonReleaseMask)
@@ -263,6 +264,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 };
 static Atom wmatom[WMLast], netatom[NetLast];
 static Atom dwmmonocle; /* set on the windows that monocle stacks */
+static ThemeColors theme; /* the colors of the current theme file */
 static int running = 1;
 static Cur *cursor[CurLast];
 static Clr **scheme;
@@ -1253,40 +1255,32 @@ pop(Client *c)
 	arrange(c->mon);
 }
 
-/* Re-read the palette that dwm-wallpaper publishes on the root window:
- * "bg fg border accent on_accent st_bg st_fg", each as #rrggbb. */
+/* Point the color schemes at the colors in theme. */
+static void
+settheme(void)
+{
+	colors[SchemeNorm][ColFg] = theme.c[ThemeFg];
+	colors[SchemeNorm][ColBg] = theme.c[ThemeBg];
+	colors[SchemeNorm][ColBorder] = theme.c[ThemeBorder];
+	colors[SchemeSel][ColFg] = theme.c[ThemeOnAccent];
+	colors[SchemeSel][ColBg] = colors[SchemeSel][ColBorder] = theme.c[ThemeAccent];
+}
+
+/* Read the current theme file again and recolor the bar and the borders.
+ * dwm-wallpaper touches _DWM_PALETTE after it has made the theme current,
+ * so only the change matters, not the value. */
 void
 reloadpalette(void)
 {
-	static const char *env[] = { "DWM_BG", "DWM_FG", "DWM_BORDER", "DWM_ACCENT",
-		"DWM_ON_ACCENT", "DWM_ST_BG", "DWM_ST_FG" };
-	static char col[LENGTH(env)][8];
-	char text[128], next[LENGTH(env)][8];
-	unsigned int n;
+	ThemeColors next;
 	size_t i;
-	int off = 0, len;
 	Monitor *m;
 	Client *c;
 
-	if (!gettextprop(root, XInternAtom(dpy, "_DWM_PALETTE", False), text, sizeof text))
+	if (theme_colors(&next) < 0)
 		return;
-	for (n = 0; n < LENGTH(env); n++, off += len) {
-		if (sscanf(text + off, " %7s%n", next[n], &len) != 1)
-			return;
-		if (next[n][0] != '#' || strlen(next[n]) != 7
-		|| strspn(next[n] + 1, "0123456789abcdefABCDEF") != 6)
-			return;
-	}
-	memcpy(col, next, sizeof col);
-	/* new terminals and dmenu inherit these */
-	for (i = 0; i < LENGTH(env); i++)
-		setenv(env[i], col[i], 1);
-
-	colors[SchemeNorm][ColBg] = col[0];
-	colors[SchemeNorm][ColFg] = col[1];
-	colors[SchemeNorm][ColBorder] = col[2];
-	colors[SchemeSel][ColBg] = colors[SchemeSel][ColBorder] = col[3];
-	colors[SchemeSel][ColFg] = col[4];
+	theme = next;
+	settheme();
 	for (i = 0; i < LENGTH(colors); i++) {
 		drw_scm_free(drw, scheme[i], 3);
 		scheme[i] = drw_scm_create(drw, colors[i], 3);
@@ -2243,16 +2237,8 @@ main(int argc, char *argv[])
 	if (!(dpy = XOpenDisplay(NULL)))
 		die("dwm: cannot open display");
 	checkotherwm();
-	if (getenv("DWM_BG"))
-		colors[SchemeNorm][ColBg] = getenv("DWM_BG");
-	if (getenv("DWM_FG"))
-		colors[SchemeNorm][ColFg] = getenv("DWM_FG");
-	if (getenv("DWM_BORDER"))
-		colors[SchemeNorm][ColBorder] = getenv("DWM_BORDER");
-	if (getenv("DWM_ACCENT"))
-		colors[SchemeSel][ColBg] = colors[SchemeSel][ColBorder] = getenv("DWM_ACCENT");
-	if (getenv("DWM_ON_ACCENT"))
-		colors[SchemeSel][ColFg] = getenv("DWM_ON_ACCENT");
+	theme_colors(&theme);
+	settheme();
 
 	setup();
 #ifdef __OpenBSD__
