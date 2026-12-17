@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Used only when no theme can be read. */
+/* Defaults for missing or invalid colors. */
 #define THEME_FALLBACK_BG        "#192039"
 #define THEME_FALLBACK_FG        "#d8d5df"
 #define THEME_FALLBACK_BORDER    "#393444"
@@ -26,6 +26,20 @@
 #define THEME_FALLBACK_ON_ACCENT "#11182e"
 #define THEME_FALLBACK_ST_BG     "#151b30"
 #define THEME_FALLBACK_ST_FG     "#e4e0e9"
+
+/* ANSI colors 0-15 followed by text, background and cursor. */
+static inline void
+theme_st_fallback(char pal[19][8])
+{
+	static const char defaults[19][8] = {
+		"#151b30", "#f38ba8", "#a6e3a1", "#f9e2af",
+		"#89b4fa", "#cba6f7", "#94e2d5", "#bac2de",
+		"#737994", "#ffabc1", "#c0f5bb", "#ffedc5",
+		"#aacbff", "#dfc2ff", "#b2f5eb", "#ffffff",
+		THEME_FALLBACK_ST_FG, THEME_FALLBACK_ST_BG, THEME_FALLBACK_ACCENT,
+	};
+	memcpy(pal, defaults, sizeof defaults);
+}
 
 /* The colors that dwm, dmenu, dwm-calendar and the greeter share. */
 enum { ThemeBg, ThemeFg, ThemeBorder, ThemeAccent, ThemeOnAccent,
@@ -89,12 +103,13 @@ theme_issep(unsigned char c)
 /* Call fn for every KEY=VALUE pair of the theme file at path whose value is
  * a #rrggbb color. A theme file is a shell fragment, so values may be quoted
  * and several pairs may share a line. Returns 0 if the file was read and -1
- * if it could not be opened. */
+ * on an open or read error. */
 static inline int
 theme_read(const char *path, ThemeFn fn, void *arg)
 {
 	char line[1024], key[32], val[16], *p;
 	size_t klen, vlen;
+	int failed;
 	FILE *f;
 
 	if (!(f = fopen(path, "r")))
@@ -138,8 +153,9 @@ theme_read(const char *path, ThemeFn fn, void *arg)
 				fn(key, val, arg);
 		}
 	}
+	failed = ferror(f);
 	fclose(f);
-	return 0;
+	return failed ? -1 : 0;
 }
 
 static inline void
@@ -179,7 +195,10 @@ static inline int
 theme_colors_from(const char *path, ThemeColors *t)
 {
 	theme_fallback(t);
-	return theme_read(path, theme_collect, t);
+	if (theme_read(path, theme_collect, t) == 0)
+		return 0;
+	theme_fallback(t);
+	return -1;
 }
 
 /* Fill t with the colors of the current theme, or the fallback. Returns 0 on

@@ -181,7 +181,7 @@ static void visibility(XEvent *);
 static void unmap(XEvent *);
 static void kpress(XEvent *);
 static void cmessage(XEvent *);
-static int loadtheme(void);
+static void loadtheme(void);
 static void xupdateopaque(void);
 static void resize(XEvent *);
 static void focus(XEvent *);
@@ -2345,18 +2345,11 @@ usage(void)
 	    " [stty_args ...]\n", argv0, argv0);
 }
 
-static int
-themeerror(const char *msg, const char *arg)
-{
-	fprintf(stderr, "st: %s%s\n", msg, arg);
-	return -1;
-}
-
 /* The colors of the terminal in a theme file: ST_0..ST_15 and then
  * DWM_ST_FG, DWM_ST_BG and DWM_ACCENT. */
 typedef struct {
 	char pal[19][8];
-	int got[19];
+	int found;
 } ThemeSlots;
 
 static void
@@ -2377,43 +2370,39 @@ themeslot(const char *key, const char *val, void *arg)
 	else
 		return;
 	memcpy(t->pal[i], val, sizeof t->pal[i]);
-	t->got[i] = 1;
+	t->found = 1;
 }
 
-/* Read the palette from the current theme. There is no built-in palette.
- * On failure the palette loaded before stays in place and -1 is returned. */
-int
+/* Fill missing colors from the dark palette. Keep the previous palette
+ * if a reload fails or the file contains no usable terminal colors. */
+static void
 loadtheme(void)
 {
-	static char slot[19][8];
-	ThemeSlots t = {0};
+	static ThemeSlots current;
+	ThemeSlots next = {0};
 	char path[1100];
 	int i;
 
-	if (theme_current_path(path, sizeof path) < 0)
-		return themeerror("cannot read the current theme", "");
-	if (theme_read(path, themeslot, &t) < 0)
-		return themeerror("cannot read ", path);
-	for (i = 0; i < 16; i++)
-		if (!t.got[i])
-			return themeerror("missing an ST_ color in theme ", path);
-	if (!t.got[16] || !t.got[17] || !t.got[18])
-		return themeerror("missing a terminal color in theme ", path);
+	theme_st_fallback(next.pal);
+	if (theme_current_path(path, sizeof path) < 0
+	|| theme_read(path, themeslot, &next) < 0 || !next.found) {
+		if (current.pal[0][0])
+			return;
+		theme_st_fallback(next.pal);
+	}
 
-	memcpy(slot, t.pal, sizeof slot);
+	current = next;
 	for (i = 0; i < 16; i++)
-		colorname[i] = slot[i];
-	colorname[defaultfg] = slot[16];
-	colorname[defaultbg] = colorname[defaultrcs] = slot[17];
-	colorname[defaultcs] = slot[18];
-	return 0;
+		colorname[i] = current.pal[i];
+	colorname[defaultfg] = current.pal[16];
+	colorname[defaultbg] = colorname[defaultrcs] = current.pal[17];
+	colorname[defaultcs] = current.pal[18];
 }
 
 int
 main(int argc, char *argv[])
 {
-	if (loadtheme())
-		return 1;
+	loadtheme();
 
 	xw.l = xw.t = 0;
 	xw.isfixed = False;

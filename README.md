@@ -147,7 +147,9 @@ Programs that start later (dmenu, dwm-calendar, st) read the theme file when the
 | dwm, dmenu, dwm-calendar, st, dwm-greeter | `home/suckless/theme.h` |
 | `dwm-start`, `dwm-wallpaper`, `dwm-askpass` and the other scripts | `~/.local/lib/dwm/theme.sh` |
 
-When no theme can be read, `theme.h` falls back to one built-in palette, which is dark.
+The C programs use a built-in dark palette when no theme can be read at startup.
+`st` also uses defaults for individual missing or invalid colors. If a later
+reload fails or finds no usable terminal colors, `st` keeps its previous palette.
 
 ### Keys of a theme file
 
