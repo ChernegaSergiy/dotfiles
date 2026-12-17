@@ -39,7 +39,7 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 ### Requirements
 
 - A C compiler, `make` and `pkg-config`.
-- The X11 development headers listed in each program's `config.mk`.
+- The X11 development packages listed in each program's `config.mk` or `Makefile`. Both `dwm-calendar` and `dwm-greeter` require Xft and fontconfig. `dwm-calendar` also requires Xinerama.
 - The `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
 
 ### Copy the files
