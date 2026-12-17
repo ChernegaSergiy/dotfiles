@@ -96,31 +96,19 @@ char *termname = "st-256color";
  */
 unsigned int tabspaces = 8; /* must be > 0 */
 
-/* Terminal colors (16 first used in escape sequence) */
-static const char *colorname[] = {
-	/* ANSI colors, normal and bright */
-	"#151b30",
-	"#ff7285",
-	"#9db995",
-	"#d4b684",
-	"#91abc2",
-	"#c59bd8",
-	"#89b8b0",
-	"#d8d5df",
-	"#758387",
-	"#e5a09a",
-	"#b6cea9",
-	"#e4cb9e",
-	"#acc5da",
-	"#cbb6d7",
-	"#a7d3ca",
-	"#f7f3fa",
+/* opacity of the default background (0.0 - 1.0); text, colored cells and
+ * images stay opaque. Needs a compositor. */
+static float alpha = 0.72;
 
+/* Terminal colors (16 first used in escape sequence).
+ * Colors 0-15, the cursor and the default foreground and background are
+ * filled from the current theme file before the first frame. */
+static const char *colorname[] = {
 	[255] = 0,
-	"#9badff", /* cursor */
-	"#151b30", /* reverse cursor */
-	"#e4e0e9", /* foreground */
-	"#151b30", /* background */
+	[256] = 0, /* cursor, DWM_ACCENT */
+	[257] = 0, /* reverse cursor, DWM_ST_BG */
+	[258] = 0, /* foreground, DWM_ST_FG */
+	[259] = 0, /* background, DWM_ST_BG */
 };
 
 

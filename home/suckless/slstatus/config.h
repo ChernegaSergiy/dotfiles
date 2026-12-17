@@ -64,12 +64,37 @@ static const char unknown_str[] = "n/a";
  * wifi_essid          WiFi ESSID                      interface name (wlan0)
  * wifi_perc           WiFi signal in percent          interface name (wlan0)
  */
+static const char *
+battery_icon(const char *bat)
+{
+	/* empty, 10% to 90% in steps of ten, full */
+	static const char *levels[] = {
+		"󰂎", "󰁺", "󰁻", "󰁼",
+		"󰁽", "󰁾", "󰁿", "󰂀",
+		"󰂁", "󰂂", "󰁹"
+	};
+	const char *perc, *state;
+	int level;
+
+	/* read the number first: battery_perc returns a shared buffer */
+	if (!(perc = battery_perc(bat)))
+		return NULL;
+	level = atoi(perc) / 10;
+	level = level < 0 ? 0 : level > 10 ? 10 : level;
+	state = battery_state(bat);
+
+	return state && state[0] == '+' ? "󰂄" : levels[level];
+}
+
 static const struct arg args[] = {
 	/* function       format           argument */
 	{ netspeed_rx,    " ↓%sB/s ",    "wlo1" },
-	{ netspeed_tx,    "↑%sB/s   ",    "wlo1" },
-	{ battery_state,  " BAT %s",       "BAT0" },
-	{ battery_perc,   "%s%%   ",       "BAT0" },
-	{ keymap,         " %s   ",       NULL },
-	{ datetime,       " %s",            "%d.%m  %H:%M" },
+	{ netspeed_tx,    "↑%sB/s • ",    "wlo1" },
+	{ cpu_perc,       " CPU: %s%% • ", NULL },
+	{ ram_used,       " RAM: %s/",     "G" },
+	{ ram_total,      "%s • ",           "G" },
+	{ battery_icon,   "%s ",        "BAT0" },
+	{ battery_perc,   "%s%% • ",       "BAT0" },
+	{ keymap,         " %s • ",       NULL },
+	{ datetime,       "%s ",              "󰃮 %a, %b %e • 󰥔 %H:%M" },
 };

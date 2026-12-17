@@ -4,22 +4,54 @@
 #
 # Usage: dwm-theme-st
 #
-# The colors come from the environment: DWM_ST_FG, DWM_ST_BG and DWM_ACCENT.
-# New terminals read the same variables on their own.
+# The colors come from the current theme file: ST_0..ST_15, DWM_ST_FG,
+# DWM_ST_BG and DWM_ACCENT. A new st reads that same file itself.
 #
-# Exit status: always 0; terminals that cannot be written to are skipped.
+# Exit status: 0 when the palette is complete. Terminals that cannot be
+# written to are skipped. 1 when the current theme has no palette.
 #
 # Requires: pgrep
 
-# OSC 10, 11 and 12 set the foreground, background and cursor colors. They are
-# written to the terminal of each program that runs directly in st.
+# shellcheck source=../lib/dwm/theme.sh
+. "$HOME/.local/lib/dwm/theme.sh"
+
+name=$(cat "$theme_current_file" 2>/dev/null) || exit 1
+theme_load "$name" || exit 1
+
+i=0
+while [ "$i" -lt 16 ]; do
+    eval "color=\${ST_$i-}"
+    case $color in
+        \#??????) ;;
+        *) echo "dwm-theme-st: theme '$name' has no ST_$i" >&2; exit 1 ;;
+    esac
+    i=$((i + 1))
+done
+for var in DWM_ST_FG DWM_ST_BG DWM_ACCENT; do
+    eval "color=\${$var-}"
+    case $color in
+        \#??????) ;;
+        *) echo "dwm-theme-st: theme '$name' has no $var" >&2; exit 1 ;;
+    esac
+done
+
+# OSC 4 sets an ANSI color. OSC 10, 11 and 12 set the foreground, background
+# and cursor. They go to the terminal of each program that runs directly in st.
 for st in $(pgrep -x st); do
     for child in $(pgrep -P "$st"); do
         tty=$(readlink "/proc/$child/fd/0")
         case $tty in
             /dev/pts/*)
-                printf '\033]10;%s\007\033]11;%s\007\033]12;%s\007' \
-                    "$DWM_ST_FG" "$DWM_ST_BG" "$DWM_ACCENT" >"$tty"
+                {
+                    i=0
+                    while [ "$i" -lt 16 ]; do
+                        eval "color=\${ST_$i}"
+                        printf '\033]4;%s;%s\007' "$i" "$color"
+                        i=$((i + 1))
+                    done
+                    printf '\033]10;%s\007\033]11;%s\007\033]12;%s\007' \
+                        "$DWM_ST_FG" "$DWM_ST_BG" "$DWM_ACCENT"
+                } >"$tty"
                 ;;
         esac
     done

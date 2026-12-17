@@ -29,7 +29,6 @@
 #define BACKGROUNDS_SYS "/usr/local/share/dwm-greeter/backgrounds"
 #define STATE_SYS       "/var/lib/greetd/dwm-greeter-state"
 #define STATE_PREVIEW   "/tmp/dwm-greeter-state"
-#define FONT_SPEC       "JetBrainsMono Nerd Font Mono:size=10"
 
 #define MAX_SESSIONS 32
 #define MAX_THEMES   32
@@ -45,6 +44,7 @@ typedef struct {
 	char on_accent[8];
 	char st_bg[8];
 	char st_fg[8];
+	char error[8];
 } Theme;
 
 static Session sessions[MAX_SESSIONS];
@@ -65,6 +65,7 @@ static Theme cur_theme = {
 	.on_accent = "#11182e",
 	.st_bg = "#151b30",
 	.st_fg = "#e4e0e9",
+	.error = "#f38ba8",
 };
 
 #define MAX_MENU_ITEMS     64
@@ -227,6 +228,8 @@ parse_theme_tokens(const char *line, Theme *t)
 			copy_trunc(t->st_bg, sizeof t->st_bg, val);
 		else if (strcmp(key, "DWM_ST_FG") == 0)
 			copy_trunc(t->st_fg, sizeof t->st_fg, val);
+		else if (strcmp(key, "GREETER_ERROR") == 0)
+			copy_trunc(t->error, sizeof t->error, val);
 	}
 }
 
@@ -321,8 +324,14 @@ visible_tail(const char *s, int max_w)
 static int
 read_battery(char *out, size_t cap)
 {
+	/* empty, 10% to 90% in steps of ten, full */
+	static const char *levels[] = {
+		"\xf3\xb0\x82\x8e", "\xf3\xb0\x81\xba", "\xf3\xb0\x81\xbb", "\xf3\xb0\x81\xbc",
+		"\xf3\xb0\x81\xbd", "\xf3\xb0\x81\xbe", "\xf3\xb0\x81\xbf", "\xf3\xb0\x82\x80",
+		"\xf3\xb0\x82\x81", "\xf3\xb0\x82\x82", "\xf3\xb0\x81\xb9"
+	};
 	FILE *f;
-	int pct = -1;
+	int pct = -1, level;
 	char st[32] = "";
 	const char *icon;
 
@@ -342,20 +351,13 @@ read_battery(char *out, size_t cap)
 		fclose(f);
 	}
 
+	level = pct < 0 ? 0 : pct > 100 ? 10 : pct / 10;
 	if (strcmp(st, "Charging") == 0)
-		icon = "\xef\x83\xa7";
-	else if (pct >= 75)
-		icon = "\xef\x89\x80";
-	else if (pct >= 50)
-		icon = "\xef\x89\x81";
-	else if (pct >= 25)
-		icon = "\xef\x89\x82";
-	else if (pct >= 10)
-		icon = "\xef\x89\x83";
+		icon = "\xf3\xb0\x82\x84";
 	else
-		icon = "\xef\x89\x84";
+		icon = levels[level];
 
-	snprintf(out, cap, "%s %d%%", icon, pct);
+	snprintf(out, cap, "%s %d%% \xe2\x80\xa2 ", icon, pct);
 	return 1;
 }
 
@@ -366,9 +368,9 @@ read_layout(char *out, size_t cap)
 
 	memset(&state, 0, sizeof state);
 	if (XkbGetState(dpy, XkbUseCoreKbd, &state) == Success && state.group == 1)
-		snprintf(out, cap, "\xef\x84\x9c ua");
+		snprintf(out, cap, "\xef\x84\x9c ua \xe2\x80\xa2 ");
 	else
-		snprintf(out, cap, "\xef\x84\x9c us");
+		snprintf(out, cap, "\xef\x84\x9c us \xe2\x80\xa2 ");
 }
 
 static void
@@ -379,7 +381,7 @@ refresh_schemes(void)
 	const char *prompt[] = { cur_theme.accent,    cur_theme.st_bg,  cur_theme.border };
 	const char *box[]    = { cur_theme.st_fg,     cur_theme.st_bg,  cur_theme.border };
 	const char *border[] = { cur_theme.border,    cur_theme.bg,     cur_theme.border };
-	const char *errbar[] = { "#f38ba8",           cur_theme.st_bg,  cur_theme.border };
+	const char *errbar[] = { cur_theme.error,     cur_theme.st_bg,  cur_theme.border };
 	const char **cols[SchemeLast] = { norm, sel, prompt, box, border, errbar };
 	int i;
 
@@ -401,7 +403,8 @@ draw_bar(void)
 	char host_s[80], bat_s[32] = "", kbd_s[32], date_s[64];
 	time_t now;
 	struct tm *tm;
-	int lw, rx, w;
+	const char *blocks[3];
+	int lw, rx, w, i;
 
 	if (!drw || !bar_win)
 		return;
@@ -420,30 +423,28 @@ draw_bar(void)
 	now = time(NULL);
 	tm = localtime(&now);
 	if (tm)
-		strftime(date_s, sizeof date_s, "\xef\x80\x97 %d.%m  %H:%M", tm);
+		strftime(date_s, sizeof date_s,
+			"\xf3\xb0\x83\xae %a, %b %e \xe2\x80\xa2 \xf3\xb0\xa5\x94 %H:%M ", tm);
 	else
-		copy_trunc(date_s, sizeof date_s, "\xef\x80\x97 --.--  --:--");
+		copy_trunc(date_s, sizeof date_s,
+			"\xf3\xb0\x83\xae --- \xe2\x80\xa2 \xf3\xb0\xa5\x94 --:-- ");
 	read_layout(kbd_s, sizeof kbd_s);
 	read_battery(bat_s, sizeof bat_s);
 
-	rx = sw;
+	/* blocks end in a bullet, like the slstatus text in the dwm bar */
+	blocks[0] = date_s;
+	blocks[1] = kbd_s;
+	blocks[2] = bat_s;
+	rx = sw - 2; /* 2px right padding, as in dwm */
 	drw_setscheme(drw, scheme[SchemeNorm]);
-	w = (int)TEXTW(date_s);
-	if (rx - w >= lw) {
+	for (i = 0; i < 3; i++) {
+		if (!blocks[i][0])
+			continue;
+		w = (int)drw_fontset_getwidth(drw, blocks[i]);
+		if (rx - w < lw)
+			continue;
 		rx -= w;
-		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), date_s, 0);
-	}
-	w = (int)TEXTW(kbd_s);
-	if (rx - w >= lw) {
-		rx -= w;
-		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), kbd_s, 0);
-	}
-	if (bat_s[0]) {
-		w = (int)TEXTW(bat_s);
-		if (rx - w >= lw) {
-			rx -= w;
-			drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, (unsigned int)(lrpad / 2), bat_s, 0);
-		}
+		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, 0, blocks[i], 0);
 	}
 
 	drw_map(drw, bar_win, 0, 0, (unsigned int)sw, (unsigned int)bh);
@@ -746,7 +747,11 @@ authenticate_and_start(const Session *sess, const char *custom, const char *pass
 static void
 ui_init(void)
 {
-	static const char *fonts[] = { FONT_SPEC, "monospace:size=10" };
+	static const char *fonts[] = {
+		"JetBrains Mono:size=10",
+		"Symbols Nerd Font:size=10",
+		"monospace:size=10",
+	};
 	XSetWindowAttributes swa;
 	int i, fh, max_menu_h, init_menu_h, init_nvis;
 	struct timespec ts = { .tv_sec = 0, .tv_nsec = 10000000L };

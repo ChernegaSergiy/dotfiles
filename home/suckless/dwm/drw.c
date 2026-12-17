@@ -176,6 +176,12 @@ drw_clr_create(Drw *drw, Clr *dest, const char *clrname)
 	                       DefaultColormap(drw->dpy, drw->screen),
 	                       clrname, dest))
 		die("error, cannot allocate color '%s'", clrname);
+
+	/* window borders of ARGB clients need an opaque alpha byte */
+	if (DefaultVisual(drw->dpy, drw->screen)->class == TrueColor
+	&& (DefaultDepth(drw->dpy, drw->screen) == 24
+	|| DefaultDepth(drw->dpy, drw->screen) == 32))
+		dest->pixel |= 0xffU << 24;
 }
 
 /* Create color schemes. */

@@ -2,7 +2,7 @@
 
 [![License: CSSM Unlimited License v2.0](https://img.shields.io/badge/License-CSSM%20Unlimited%20License%20v2.0-blue.svg?logo=opensourceinitiative)](LICENSE)
 
-The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The dwm build includes an XEmbed system tray, and the st build includes ring-buffer scrollback and SIXEL graphics support.
+The `home/` directory mirrors the layout of your home directory. Each component in `home/suckless/` includes its source code and the `config.h` used to build it. The st build includes ring-buffer scrollback and SIXEL graphics support.
 
 ## Screenshots
 
@@ -22,7 +22,7 @@ For a new account, copy the contents of `home/` into your home directory, preser
 
 ```sh
 make -C ~/suckless/dwm
-install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm-tray
+install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm
 for app in dmenu st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
@@ -42,7 +42,7 @@ sudo install -Dm644 system/etc/X11/xorg.conf.d/30-touchpad.conf /etc/X11/xorg.co
 
 ## Session components
 
-The session starts through `~/.local/bin/dwm-start`. It uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals (`home/.config/xdg-desktop-portal/portals.conf` sets `default=gtk`), and cmd-polkit-agent with the `dwm-askpass` prompt, which needs `jq`. `dwm-start` also exports `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_*`, and the active `DWM_*` palette to DBus and `systemd --user` via `dbus-update-activation-environment --systemd`. `dwm-start`, `dwm-wallpaper` and `dwm-askpass` load the palette through `~/.local/lib/dwm/theme.sh`. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
+The session starts through `~/.local/bin/dwm-start`. The dwm bar uses JetBrains Mono for text and Symbols Nerd Font for icons. The session also uses JetBrainsMono Nerd Font Mono, Dunst, picom, feh, setxkbmap, udiskie, xss-lock, XDG desktop portals (`home/.config/xdg-desktop-portal/portals.conf` sets `default=gtk`), and cmd-polkit-agent with the `dwm-askpass` prompt, which needs `jq`. `dwm-start` also exports `DISPLAY`, `XAUTHORITY`, `PATH`, `XDG_*`, and the active `DWM_*` palette to DBus and `systemd --user` via `dbus-update-activation-environment --systemd`. `dwm-start`, `dwm-wallpaper` and `dwm-askpass` load the palette through `~/.local/lib/dwm/theme.sh`. The original setup uses cmd-polkit built from commit `b85a4cab9f42dbe92e21f648ccfb981f7a879aeb`. [cmd-polkit source](https://github.com/OmarCastro/cmd-polkit)
 
 The media keys use wpctl, brightnessctl, dunstify, and playerctl. The screenshot shortcuts run `dwm-screenshot area` or `dwm-screenshot full`, which uses maim, xclip and notify-send.
 
@@ -133,15 +133,15 @@ Yazi is configured in `home/.config/yazi/` (`yazi.toml`, `theme.toml`, and `init
 
 ## Wallpaper
 
-At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar, borders and tray, Dunst (through `dwm-theme-dunst`), the password prompt, and open st terminals (through `dwm-theme-st`); new dmenu and st windows use the new colors. This requires `xprop`. If the wallpaper cannot be set, the previous theme stays current. `dwm-start` applies the login theme with the same command.
+At login, dwm-start picks a random theme and displays its wallpaper with feh. Periodic switching (`dwm-wallpaper loop`, every 15 minutes or `WALLPAPER_INTERVAL` seconds) is commented out in `dwm-start` and can be re-enabled there or run manually. Each switch recolors the dwm bar and borders, Dunst (through `dwm-theme-dunst`), the password prompt, and open st terminals (through `dwm-theme-st`); new dmenu and st windows use the new colors. A theme file supplies the terminal ANSI palette as `ST_0` through `ST_15`, and st reads that file directly. This requires `xprop`. If the wallpaper cannot be set, the previous theme stays current. `dwm-start` applies the login theme with the same command.
 
-Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper summer-harbor` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
+Run `dwm-wallpaper` to switch immediately, or `dwm-wallpaper pastel-indigo` to pick a theme. To add one, put `name.png` and `name.theme` in `~/.local/share/backgrounds/`, using an existing `.theme` file as a template.
 
 ## Greeter
 
-`home/suckless/dwm-greeter/` is a pure-C `greetd` greeter built with `dwm`'s `drw.c`. It renders a top status bar (`hostname`, battery, XKB layout, clock) and a filterable bottom dropdown menu covering discovered X11/Wayland sessions, custom commands, user/theme selection, and `reboot`/`poweroff`, with invisible password entry and a `--preview` mode. The greetd client is in `greetd.c`, session discovery and start commands are in `session.c`, and the interface is in `dwm-greeter.c`.
+`home/suckless/dwm-greeter/` is a pure-C `greetd` greeter built with `dwm`'s `drw.c`. It renders a top status bar (`hostname`, battery, XKB layout, clock) and a filterable bottom dropdown menu covering discovered X11/Wayland sessions, custom commands, user/theme selection, and `reboot`/`poweroff`, with invisible password entry and a `--preview` mode. The greetd client is in `greetd.c`, session discovery and start commands are in `session.c`, and the interface is in `dwm-greeter.c`. The greeter takes its colors from the `.theme` file of each background; `GREETER_ERROR` sets the error text color and defaults to `#f38ba8`, which suits dark themes.
 
-To run it with `greetd`, install `dwm-greeter` and `dwm-xinit` (`sudo make -C ~/suckless/dwm-greeter install`; `dwm-xinit` avoids `startx` SELinux domain transitions under `greetd`), copy `.png`/`.theme` backgrounds to `/usr/local/share/dwm-greeter/backgrounds/` (and JetBrainsMono Nerd Font Mono to `/usr/local/share/fonts/`), and configure `/etc/greetd/config.toml` with `command = "/usr/local/bin/dwm-xinit /usr/local/bin/dwm-greeter"`.
+To run it with `greetd`, install `dwm-greeter` and `dwm-xinit` (`sudo make -C ~/suckless/dwm-greeter install`; `dwm-xinit` avoids `startx` SELinux domain transitions under `greetd`), copy `.png`/`.theme` backgrounds to `/usr/local/share/dwm-greeter/backgrounds/` (and JetBrains Mono and Symbols Nerd Font to `/usr/local/share/fonts/`), and configure `/etc/greetd/config.toml` with `command = "/usr/local/bin/dwm-xinit /usr/local/bin/dwm-greeter"`.
 
 ## Contributing
 

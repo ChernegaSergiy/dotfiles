@@ -1,9 +1,13 @@
 /* See LICENSE for license details. */
+#include <ctype.h>
 #include <errno.h>
 #include <math.h>
 #include <limits.h>
 #include <locale.h>
 #include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/select.h>
 #include <time.h>
 #include <unistd.h>
@@ -97,7 +101,8 @@ typedef struct {
 	Window win;
 	Drawable buf;
 	GlyphFontSpec *specbuf; /* font spec buffer used for rendering */
-	Atom xembed, wmdeletewin, netwmname, netwmiconname, netwmpid;
+	Atom xembed, wmdeletewin, netwmname, netwmiconname, netwmpid,
+	     netwmstate, netwmfullscreen, dwmmonocle;
 	struct {
 		XIM xim;
 		XIC xic;
@@ -106,6 +111,7 @@ typedef struct {
 	} ime;
 	Draw draw;
 	Visual *vis;
+	int depth; /* 32 if the window can be translucent */
 	XSetWindowAttributes attrs;
 	int scr;
 	int isfixed; /* is fixed geometry? */
@@ -142,6 +148,7 @@ typedef struct {
 	size_t collen;
 	Font font, bfont, ifont, ibfont;
 	GC gc;
+	Color bg; /* default background with alpha applied */
 } DC;
 
 static inline ushort sixd_to_16bit(int);
@@ -173,6 +180,8 @@ static void visibility(XEvent *);
 static void unmap(XEvent *);
 static void kpress(XEvent *);
 static void cmessage(XEvent *);
+static int loadtheme(void);
+static void xupdateopaque(void);
 static void resize(XEvent *);
 static void focus(XEvent *);
 static uint buttonmask(uint);
@@ -224,6 +233,7 @@ static DC dc;
 static XWindow xw;
 static XSelection xsel;
 static TermWindow win;
+static int isopaque; /* fullscreen or monocle: an opaque background */
 
 /* Font Ring Cache */
 enum {
@@ -770,8 +780,7 @@ xresize(int col, int row)
 	win.th = row * win.ch;
 
 	XFreePixmap(xw.dpy, xw.buf);
-	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
-			DefaultDepth(xw.dpy, xw.scr));
+	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h, xw.depth);
 	XftDrawChange(xw.draw, xw.buf);
 	xclear(0, 0, win.w, win.h);
 
@@ -809,6 +818,30 @@ xloadcolor(int i, const char *name, Color *ncolor)
 	return XftColorAllocName(xw.dpy, xw.vis, xw.cmap, name, ncolor);
 }
 
+/* Derive the translucent default background; XRender colors are
+ * premultiplied, and so is the pixel of an ARGB visual. */
+static void
+xloadbg(void)
+{
+	XRenderColor *c;
+	float a;
+
+	dc.bg = dc.col[defaultbg];
+	if (xw.depth != 32)
+		return;
+
+	a = isopaque ? 1.0f : alpha;
+	c = &dc.bg.color;
+	c->alpha = 0xffff * a;
+	c->red *= a;
+	c->green *= a;
+	c->blue *= a;
+	dc.bg.pixel = (unsigned long)(c->alpha >> 8) << 24
+		| (unsigned long)(c->red >> 8) << 16
+		| (unsigned long)(c->green >> 8) << 8
+		| (unsigned long)(c->blue >> 8);
+}
+
 void
 xloadcols(void)
 {
@@ -817,6 +850,8 @@ xloadcols(void)
 	Color *cp;
 
 	if (loaded) {
+		/* reset to the theme of now, not the one st started with */
+		loadtheme();
 		for (cp = dc.col; cp < &dc.col[dc.collen]; ++cp)
 			XftColorFree(xw.dpy, xw.vis, xw.cmap, cp);
 	} else {
@@ -831,6 +866,7 @@ xloadcols(void)
 			else
 				die("could not allocate color %d\n", i);
 		}
+	xloadbg();
 	loaded = 1;
 }
 
@@ -855,11 +891,17 @@ xsetcolorname(int x, const char *name)
 	if (!BETWEEN(x, 0, dc.collen - 1))
 		return 1;
 
+	/* a reset of one color; 16-255 do not come from the theme */
+	if (!name && (x < 16 || x > 255))
+		loadtheme();
+
 	if (!xloadcolor(x, name, &ncolor))
 		return 1;
 
 	XftColorFree(xw.dpy, xw.vis, xw.cmap, &dc.col[x]);
 	dc.col[x] = ncolor;
+	if (x == defaultbg)
+		xloadbg();
 
 	return 0;
 }
@@ -871,7 +913,7 @@ void
 xclear(int x1, int y1, int x2, int y2)
 {
 	XftDrawRect(xw.draw,
-			&dc.col[IS_SET(MODE_REVERSE)? defaultfg : defaultbg],
+			IS_SET(MODE_REVERSE)? &dc.col[defaultfg] : &dc.bg,
 			x1, y1, x2-x1, y2-y1);
 }
 
@@ -1153,11 +1195,21 @@ xinit(int cols, int rows)
 	Window parent, root;
 	pid_t thispid = getpid();
 	XColor xmousefg, xmousebg;
+	XVisualInfo vinfo;
 
 	if (!(xw.dpy = XOpenDisplay(NULL)))
 		die("can't open display\n");
 	xw.scr = XDefaultScreen(xw.dpy);
-	xw.vis = XDefaultVisual(xw.dpy, xw.scr);
+	/* prefer an ARGB visual, so only the background can be translucent */
+	if (XMatchVisualInfo(xw.dpy, xw.scr, 32, TrueColor, &vinfo)
+	&& vinfo.red_mask == 0xff0000 && vinfo.green_mask == 0x00ff00
+	&& vinfo.blue_mask == 0x0000ff) {
+		xw.vis = vinfo.visual;
+		xw.depth = 32;
+	} else {
+		xw.vis = XDefaultVisual(xw.dpy, xw.scr);
+		xw.depth = XDefaultDepth(xw.dpy, xw.scr);
+	}
 
 	/* font */
 	if (!FcInit())
@@ -1167,7 +1219,8 @@ xinit(int cols, int rows)
 	xloadfonts(usedfont, 0);
 
 	/* colors */
-	xw.cmap = XDefaultColormap(xw.dpy, xw.scr);
+	xw.cmap = XCreateColormap(xw.dpy, XRootWindow(xw.dpy, xw.scr),
+			xw.vis, AllocNone);
 	xloadcols();
 
 	/* adjust fixed window geometry */
@@ -1179,8 +1232,8 @@ xinit(int cols, int rows)
 		xw.t += DisplayHeight(xw.dpy, xw.scr) - win.h - 2;
 
 	/* Events */
-	xw.attrs.background_pixel = dc.col[defaultbg].pixel;
-	xw.attrs.border_pixel = dc.col[defaultbg].pixel;
+	xw.attrs.background_pixel = dc.bg.pixel;
+	xw.attrs.border_pixel = dc.bg.pixel;
 	xw.attrs.bit_gravity = NorthWestGravity;
 	xw.attrs.event_mask = FocusChangeMask | KeyPressMask | KeyReleaseMask
 		| ExposureMask | VisibilityChangeMask | StructureNotifyMask
@@ -1191,7 +1244,7 @@ xinit(int cols, int rows)
 	if (!(opt_embed && (parent = strtol(opt_embed, NULL, 0))))
 		parent = root;
 	xw.win = XCreateWindow(xw.dpy, root, xw.l, xw.t,
-			win.w, win.h, 0, XDefaultDepth(xw.dpy, xw.scr), InputOutput,
+			win.w, win.h, 0, xw.depth, InputOutput,
 			xw.vis, CWBackPixel | CWBorderPixel | CWBitGravity
 			| CWEventMask | CWColormap, &xw.attrs);
 	if (parent != root)
@@ -1201,9 +1254,8 @@ xinit(int cols, int rows)
 	gcvalues.graphics_exposures = False;
 	dc.gc = XCreateGC(xw.dpy, xw.win, GCGraphicsExposures,
 			&gcvalues);
-	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h,
-			DefaultDepth(xw.dpy, xw.scr));
-	XSetForeground(xw.dpy, dc.gc, dc.col[defaultbg].pixel);
+	xw.buf = XCreatePixmap(xw.dpy, xw.win, win.w, win.h, xw.depth);
+	XSetForeground(xw.dpy, dc.gc, dc.bg.pixel);
 	XFillRectangle(xw.dpy, xw.buf, dc.gc, 0, 0, win.w, win.h);
 
 	/* font spec buffer */
@@ -1241,6 +1293,12 @@ xinit(int cols, int rows)
 	xw.netwmname = XInternAtom(xw.dpy, "_NET_WM_NAME", False);
 	xw.netwmiconname = XInternAtom(xw.dpy, "_NET_WM_ICON_NAME", False);
 	XSetWMProtocols(xw.dpy, xw.win, &xw.wmdeletewin, 1);
+
+	xw.netwmstate = XInternAtom(xw.dpy, "_NET_WM_STATE", False);
+	xw.netwmfullscreen = XInternAtom(xw.dpy, "_NET_WM_STATE_FULLSCREEN",
+			False);
+
+	xw.dwmmonocle = XInternAtom(xw.dpy, "_DWM_MONOCLE", False);
 
 	xw.netwmpid = XInternAtom(xw.dpy, "_NET_WM_PID", False);
 	XChangeProperty(xw.dpy, xw.win, xw.netwmpid, XA_CARDINAL, 32,
@@ -1501,7 +1559,8 @@ xdrawglyphfontspecs(const XftGlyphFontSpec *specs, Glyph base, int len, int x, i
 		xclear(winx, winy + win.ch, winx + width, win.h);
 
 	/* Clean up the region we want to draw to. */
-	XftDrawRect(xw.draw, bg, winx, winy, width, win.ch);
+	XftDrawRect(xw.draw, bg == &dc.col[defaultbg]? &dc.bg : bg,
+			winx, winy, width, win.ch);
 
 	/* Set the clip region because Xft is sometimes dirty. */
 	r.x = 0;
@@ -1804,7 +1863,7 @@ xfinishdraw(void)
 		height = MAX(im->height * win.ch / im->ch, 1);
 		if (!im->pixmap) {
 			im->pixmap = (void *)XCreatePixmap(xw.dpy, xw.win, width, height,
-				DefaultDepth(xw.dpy, xw.scr));
+				xw.depth);
 			if (!im->pixmap)
 				continue;
 			if (win.cw == im->cw && win.ch == im->ch) {
@@ -1820,7 +1879,7 @@ xfinishdraw(void)
 					.bytes_per_line = im->width * 4,
 					.bitmap_unit = 32,
 					.bitmap_pad = 32,
-					.depth = 24
+					.depth = xw.depth
 				};
 				XPutImage(xw.dpy, (Drawable)im->pixmap, dc.gc, &ximage, 0, 0, 0, 0, width, height);
 				if (im->transparent)
@@ -1841,7 +1900,7 @@ xfinishdraw(void)
 					.bytes_per_line = width * 4,
 					.bitmap_unit = 32,
 					.bitmap_pad = 32,
-					.depth = 24
+					.depth = xw.depth
 				};
 				XPutImage(xw.dpy, (Drawable)im->pixmap, dc.gc, &ximage, 0, 0, 0, 0, width, height);
 				if (im->transparent)
@@ -2117,9 +2176,50 @@ cmessage(XEvent *e)
 	}
 }
 
+/* A translucent terminal is hard to read with nothing but the wallpaper or
+ * other windows behind it, so the background is opaque while the window is
+ * fullscreen or in dwm's monocle layout. */
+void
+xupdateopaque(void)
+{
+	Atom type, *states;
+	int format, opaque = 0;
+	ulong n, i, rem;
+	uchar *data = NULL;
+
+	if (XGetWindowProperty(xw.dpy, xw.win, xw.netwmstate, 0, 32, False,
+			XA_ATOM, &type, &format, &n, &rem, &data) == Success
+			&& type == XA_ATOM && format == 32) {
+		states = (Atom *)data;
+		for (i = 0; i < n; i++)
+			if (states[i] == xw.netwmfullscreen)
+				opaque = 1;
+	}
+	if (data)
+		XFree(data);
+
+	data = NULL;
+	if (XGetWindowProperty(xw.dpy, xw.win, xw.dwmmonocle, 0, 1, False,
+			XA_CARDINAL, &type, &format, &n, &rem, &data) == Success
+			&& type == XA_CARDINAL)
+		opaque = 1;
+	if (data)
+		XFree(data);
+
+	if (opaque == isopaque)
+		return;
+	isopaque = opaque;
+	xloadbg();
+	XSetWindowBackground(xw.dpy, xw.win, dc.bg.pixel);
+	redraw();
+}
+
 void
 resize(XEvent *e)
 {
+	/* window managers set the state before they send this event */
+	xupdateopaque();
+
 	if (e->xconfigure.width == win.w && e->xconfigure.height == win.h)
 		return;
 
@@ -2154,6 +2254,8 @@ run(void)
 
 	ttyfd = ttynew(opt_line, shell, opt_io, opt_cmd);
 	cresize(w, h);
+	/* the loop above skipped what was set before the window was mapped */
+	xupdateopaque();
 
 	for (timeout = -1, drawing = 0, lastblink = (struct timespec){0};;) {
 		FD_ZERO(&rfd);
@@ -2242,15 +2344,150 @@ usage(void)
 	    " [stty_args ...]\n", argv0, argv0);
 }
 
+static int
+ishex(const char *s)
+{
+	int i;
+
+	if (!s || s[0] != '#' || strlen(s) != 7)
+		return 0;
+	for (i = 1; i < 7; i++)
+		if (!isxdigit((unsigned char)s[i]))
+			return 0;
+	return 1;
+}
+
+static int
+themeerror(const char *msg, const char *arg)
+{
+	fprintf(stderr, "st: %s%s\n", msg, arg);
+	return -1;
+}
+
+/* Read ST_0..ST_15, DWM_ST_FG, DWM_ST_BG and DWM_ACCENT from the current
+ * wallpaper theme. There is no built-in palette. On failure the palette
+ * loaded before stays in place and -1 is returned. */
+int
+loadtheme(void)
+{
+	static char slot[19][8];
+	char pal[19][8];
+	char path[1024], line[1024], key[32], val[8];
+	const char *home = getenv("HOME");
+	const char *cache = getenv("XDG_CACHE_HOME");
+	char name[128], *p, *nl;
+	FILE *f;
+	int got[19] = {0};
+	int i, n, ok;
+	size_t klen, vlen;
+
+	if (!home || !home[0])
+		return themeerror("HOME is unset", "");
+	if (cache && cache[0])
+		snprintf(path, sizeof path, "%s/dwm-wallpaper", cache);
+	else
+		snprintf(path, sizeof path, "%s/.cache/dwm-wallpaper", home);
+	f = fopen(path, "r");
+	ok = f && fgets(name, sizeof name, f);
+	if (f)
+		fclose(f);
+	if (!ok)
+		return themeerror("cannot read the current theme", "");
+	if ((nl = strchr(name, '\n')))
+		*nl = '\0';
+	if (!name[0])
+		return themeerror("invalid theme name", "");
+	for (i = 0; name[i]; i++)
+		if (!isalnum((unsigned char)name[i]) && name[i] != '-'
+		&& name[i] != '_' && name[i] != '.')
+			return themeerror("invalid theme name", "");
+
+	snprintf(path, sizeof path, "%s/.local/share/backgrounds/%s.theme",
+		home, name);
+	if (!(f = fopen(path, "r")))
+		return themeerror("cannot read ", path);
+	while (fgets(line, sizeof line, f)) {
+		p = line;
+		while (*p) {
+			while (*p && isspace((unsigned char)*p))
+				p++;
+			if (!*p || *p == '#')
+				break;
+			klen = 0;
+			while (*p && *p != '=' && !isspace((unsigned char)*p)
+			&& klen + 1 < sizeof key)
+				key[klen++] = *p++;
+			key[klen] = '\0';
+			if (*p != '=') {
+				while (*p && !isspace((unsigned char)*p))
+					p++;
+				continue;
+			}
+			p++;
+			vlen = 0;
+			ok = 1;
+			if (*p == '\'' || *p == '"') {
+				char q = *p++;
+
+				while (*p && *p != q) {
+					if (vlen + 1 >= sizeof val)
+						ok = 0;
+					else
+						val[vlen++] = *p;
+					p++;
+				}
+				if (*p == q)
+					p++;
+			} else {
+				while (*p && !isspace((unsigned char)*p)) {
+					if (vlen + 1 >= sizeof val)
+						ok = 0;
+					else
+						val[vlen++] = *p;
+					p++;
+				}
+			}
+			if (!ok)
+				continue;
+			val[vlen] = '\0';
+			if (!ishex(val))
+				continue;
+			if (sscanf(key, "ST_%d", &n) == 1 && n >= 0 && n <= 15
+			&& strlen(key) == (n < 10 ? 4u : 5u))
+				i = n;
+			else if (!strcmp(key, "DWM_ST_FG"))
+				i = 16;
+			else if (!strcmp(key, "DWM_ST_BG"))
+				i = 17;
+			else if (!strcmp(key, "DWM_ACCENT"))
+				i = 18;
+			else
+				continue;
+			memcpy(pal[i], val, sizeof pal[i]);
+			got[i] = 1;
+		}
+	}
+	fclose(f);
+	for (i = 0; i < 16; i++)
+		if (!got[i])
+			return themeerror("missing an ST_ color in theme ", name);
+	if (!got[16] || !got[17] || !got[18])
+		return themeerror("missing a terminal color in theme ", name);
+
+	memcpy(slot, pal, sizeof slot);
+	for (i = 0; i < 16; i++)
+		colorname[i] = slot[i];
+	colorname[defaultfg] = slot[16];
+	colorname[defaultbg] = colorname[defaultrcs] = slot[17];
+	colorname[defaultcs] = slot[18];
+	return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
-	if (getenv("DWM_ST_BG"))
-		colorname[defaultbg] = colorname[defaultrcs] = getenv("DWM_ST_BG");
-	if (getenv("DWM_ST_FG"))
-		colorname[defaultfg] = getenv("DWM_ST_FG");
-	if (getenv("DWM_ACCENT"))
-		colorname[defaultcs] = getenv("DWM_ACCENT");
+	if (loadtheme())
+		return 1;
 
 	xw.l = xw.t = 0;
 	xw.isfixed = False;

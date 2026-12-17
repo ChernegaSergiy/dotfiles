@@ -8,11 +8,11 @@
 # user scripts and locally built programs come first
 export PATH="$HOME/.local/bin:/usr/local/bin:$PATH:/var/lib/flatpak/exports/bin:$HOME/.local/share/flatpak/exports/bin"
 
-# theme: fall back to Summer Harbor if none can be picked
+# theme: fall back to Pastel Indigo if none can be picked
 # shellcheck source=../lib/dwm/theme.sh
 . "$HOME/.local/lib/dwm/theme.sh"
 wallpaper=$(dwm-wallpaper pick)
-wallpaper=${wallpaper:-summer-harbor}
+wallpaper=${wallpaper:-pastel-indigo}
 # dwm, st, dmenu and everything started below inherit the palette from this
 # shell; dwm-wallpaper cannot export it to its parent
 theme_load "$wallpaper"
@@ -42,8 +42,8 @@ setxkbmap -layout "us,ua" -option "grp:win_space_toggle" &
 # still start notifications in the loaded colors
 dwm-wallpaper "$wallpaper" || dwm-theme-dunst
 
-# removable drives, with a tray icon
-udiskie --smart-tray &
+# removable drives
+udiskie --no-tray &
 
 # graphical password prompt
 cmd-polkit-agent -s -c "$HOME/.local/bin/dwm-askpass" &
@@ -64,5 +64,5 @@ slstatus &
 # rotate themes in the background (uncomment to enable)
 # dwm-wallpaper loop &
 
-# dwm with the system tray; the session ends when it exits
-exec "$HOME/.local/bin/dwm-tray"
+# the session ends when dwm exits
+exec "$HOME/.local/bin/dwm"

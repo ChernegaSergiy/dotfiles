@@ -1,8 +1,18 @@
 /* See LICENSE file for copyright and license details. */
 #include <stdio.h>
+#include <string.h>
 
 #include "../slstatus.h"
 #include "../util.h"
+
+/* Compact GiB notation for the status bar, e.g. 3.8G/16G. */
+static const char *
+ram_size(uintmax_t bytes, const char *format, int precision)
+{
+	if (format && strcmp(format, "G") == 0)
+		return bprintf("%.*fG", precision, bytes / 1073741824.0);
+	return fmt_human(bytes, 1024);
+}
 
 #if defined(__linux__)
 	#include <stdint.h>
@@ -54,7 +64,7 @@
 	}
 
 	const char *
-	ram_total(const char *unused)
+	ram_total(const char *format)
 	{
 		uintmax_t total;
 
@@ -62,11 +72,11 @@
 		    != 1)
 			return NULL;
 
-		return fmt_human(total * 1024, 1024);
+		return ram_size(total * 1024, format, 0);
 	}
 
 	const char *
-	ram_used(const char *unused)
+	ram_used(const char *format)
 	{
 		uintmax_t total, free, buffers, cached, used, shmem, sreclaimable;
 		FILE *fp;
@@ -86,7 +96,7 @@
 		fclose(fp);
 
 		used = total - free - buffers - cached - sreclaimable + shmem;
-		return fmt_human(used * 1024, 1024);
+		return ram_size(used * 1024, format, 1);
 	}
 #elif defined(__OpenBSD__)
 	#include <stdlib.h>
@@ -139,27 +149,27 @@
 	}
 
 	const char *
-	ram_total(const char *unused)
+	ram_total(const char *format)
 	{
 		struct uvmexp uvmexp;
 
 		if (!load_uvmexp(&uvmexp))
 			return NULL;
 
-		return fmt_human(pagetok(uvmexp.npages,
-					 uvmexp.pageshift) * 1024, 1024);
+		return ram_size(pagetok(uvmexp.npages,
+					 uvmexp.pageshift) * 1024, format, 0);
 	}
 
 	const char *
-	ram_used(const char *unused)
+	ram_used(const char *format)
 	{
 		struct uvmexp uvmexp;
 
 		if (!load_uvmexp(&uvmexp))
 			return NULL;
 
-		return fmt_human(pagetok(uvmexp.active,
-					 uvmexp.pageshift) * 1024, 1024);
+		return ram_size(pagetok(uvmexp.active,
+					 uvmexp.pageshift) * 1024, format, 1);
 	}
 #elif defined(__FreeBSD__)
 	#include <sys/sysctl.h>
@@ -182,7 +192,7 @@
 	}
 
 	const char *
-	ram_total(const char *unused) {
+	ram_total(const char *format) {
 		unsigned int npages;
 		size_t len;
 
@@ -191,7 +201,7 @@
 		                 &npages, &len, NULL, 0) < 0 || !len)
 			return NULL;
 
-		return fmt_human(npages * getpagesize(), 1024);
+		return ram_size(npages * getpagesize(), format, 0);
 	}
 
 	const char *
@@ -213,7 +223,7 @@
 	}
 
 	const char *
-	ram_used(const char *unused) {
+	ram_used(const char *format) {
 		unsigned int active;
 		size_t len;
 
@@ -222,6 +232,6 @@
 		                 &active, &len, NULL, 0) < 0 || !len)
 			return NULL;
 
-		return fmt_human(active * getpagesize(), 1024);
+		return ram_size(active * getpagesize(), format, 1);
 	}
 #endif

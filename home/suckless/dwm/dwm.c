@@ -92,6 +92,7 @@ struct Client {
 	int bw, oldbw;
 	unsigned int tags;
 	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen;
+	int inmonocle;
 	Client *next;
 	Client *snext;
 	Monitor *mon;
@@ -178,6 +179,7 @@ static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
+static void markmonocle(Monitor *m);
 static void mappingnotify(XEvent *e);
 static void maprequest(XEvent *e);
 static void monocle(Monitor *m);
@@ -260,6 +262,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[UnmapNotify] = unmapnotify
 };
 static Atom wmatom[WMLast], netatom[NetLast];
+static Atom dwmmonocle; /* set on the windows that monocle stacks */
 static int running = 1;
 static Cur *cursor[CurLast];
 static Clr **scheme;
@@ -273,221 +276,6 @@ static Window root, wmcheckwin;
 
 /* compile-time check if all tags fit into an unsigned int bit array. */
 struct NumTags { char limitexceeded[LENGTH(tags) > 31 ? -1 : 1]; };
-
-/* The XEmbed tray is a child of the first bar, so it follows bar visibility. */
-typedef struct TrayIcon TrayIcon;
-struct TrayIcon {
-	Window win;
-	int width, mapped;
-	TrayIcon *next;
-};
-
-static TrayIcon *icons;
-static Window tray;
-static Atom trayselection, trayopcode, embed, embedinfo;
-static int traywidth;
-
-static TrayIcon *
-trayicon(Window win)
-{
-	TrayIcon *i;
-	for (i = icons; i && i->win != win; i = i->next);
-	return i;
-}
-
-static int
-iconwidth(int w, int h)
-{
-	int size = MAX(1, bh - 6);
-	return MIN(4 * size, MAX(1, (int)((long)size * w / MAX(1, h))));
-}
-
-static void
-layouttray(void)
-{
-	TrayIcon *i;
-	int x = 3;
-
-	for (i = icons; i; i = i->next)
-		if (i->mapped) {
-			XMoveResizeWindow(dpy, i->win, x, 3, i->width, MAX(1, bh - 6));
-			x += i->width + 3;
-		}
-	traywidth = x > 3 ? MIN(x, mons->ww - 1) : 0;
-	if (traywidth) {
-		XMoveResizeWindow(dpy, tray, mons->ww - traywidth, 0, traywidth, bh);
-		XMapRaised(dpy, tray);
-	} else
-		XUnmapWindow(dpy, tray);
-	drawbar(mons);
-}
-
-static void
-maptrayicon(TrayIcon *i)
-{
-	Atom type;
-	int format;
-	unsigned long n, left;
-	unsigned char *data = NULL;
-
-	i->mapped = 1;
-	if (XGetWindowProperty(dpy, i->win, embedinfo, 0, 2, False, embedinfo,
-		&type, &format, &n, &left, &data) == Success && format == 32 && n == 2)
-		i->mapped = ((unsigned long *)data)[1] & 1;
-	if (data)
-		XFree(data);
-	if (i->mapped)
-		XMapWindow(dpy, i->win);
-	else
-		XUnmapWindow(dpy, i->win);
-	layouttray();
-}
-
-static void
-traymessage(Window win, Atom type, long mask, long a, long b, long c, long d)
-{
-	XEvent ev = {0};
-	ev.xclient.type = ClientMessage;
-	ev.xclient.window = win;
-	ev.xclient.message_type = type;
-	ev.xclient.format = 32;
-	ev.xclient.data.l[0] = a;
-	ev.xclient.data.l[1] = b;
-	ev.xclient.data.l[2] = c;
-	ev.xclient.data.l[3] = d;
-	XSendEvent(dpy, win, False, mask, &ev);
-}
-
-static void
-inittray(void)
-{
-	char name[64];
-	unsigned long horizontal = 0, visual = XVisualIDFromVisual(DefaultVisual(dpy, screen));
-	XEvent stamp;
-
-	snprintf(name, sizeof name, "_NET_SYSTEM_TRAY_S%d", screen);
-	trayselection = XInternAtom(dpy, name, False);
-	if (XGetSelectionOwner(dpy, trayselection) != None)
-		return;
-	trayopcode = XInternAtom(dpy, "_NET_SYSTEM_TRAY_OPCODE", False);
-	embed = XInternAtom(dpy, "_XEMBED", False);
-	embedinfo = XInternAtom(dpy, "_XEMBED_INFO", False);
-	tray = XCreateSimpleWindow(dpy, mons->barwin, 0, 0, 1, bh, 0, 0, scheme[SchemeNorm][ColBg].pixel);
-	XSelectInput(dpy, tray, PropertyChangeMask|SubstructureRedirectMask);
-	XChangeProperty(dpy, tray, XInternAtom(dpy, "_NET_SYSTEM_TRAY_ORIENTATION", False),
-		XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&horizontal, 1);
-	XChangeProperty(dpy, tray, XInternAtom(dpy, "_NET_SYSTEM_TRAY_VISUAL", False),
-		XA_VISUALID, 32, PropModeReplace, (unsigned char *)&visual, 1);
-	XWindowEvent(dpy, tray, PropertyChangeMask, &stamp);
-	XSetSelectionOwner(dpy, trayselection, tray, stamp.xproperty.time);
-	if (XGetSelectionOwner(dpy, trayselection) != tray) {
-		XDestroyWindow(dpy, tray);
-		tray = None;
-		return;
-	}
-	traymessage(root, XInternAtom(dpy, "MANAGER", False), StructureNotifyMask,
-		stamp.xproperty.time, trayselection, tray, 0);
-}
-
-static void
-dockicon(Window win, Time time)
-{
-	XWindowAttributes wa;
-	TrayIcon *i, **tail;
-	Client *c;
-
-	if (!win || win == root || win == tray || trayicon(win)
-	|| !XGetWindowAttributes(dpy, win, &wa) || wa.class == InputOnly)
-		return;
-	if ((c = wintoclient(win)))
-		unmanage(c, 0);
-	i = ecalloc(1, sizeof *i);
-	i->win = win;
-	i->width = iconwidth(wa.width, wa.height);
-	for (tail = &icons; *tail; tail = &(*tail)->next);
-	*tail = i;
-	XAddToSaveSet(dpy, win);
-	XSelectInput(dpy, win, PropertyChangeMask|StructureNotifyMask|ResizeRedirectMask);
-	XSetWindowBorderWidth(dpy, win, 0);
-	XReparentWindow(dpy, win, tray, 0, 0);
-	traymessage(win, embed, NoEventMask, time, 0, 0, tray); /* XEMBED_EMBEDDED_NOTIFY */
-	maptrayicon(i);
-}
-
-static void
-closetray(void)
-{
-	TrayIcon *i;
-	while ((i = icons)) {
-		icons = i->next;
-		XSelectInput(dpy, i->win, NoEventMask);
-		XUnmapWindow(dpy, i->win);
-		XReparentWindow(dpy, i->win, root, 0, 0);
-		XRemoveFromSaveSet(dpy, i->win);
-		free(i);
-	}
-	if (tray)
-		XDestroyWindow(dpy, tray);
-	tray = None;
-	traywidth = 0;
-}
-
-static int
-trayevent(XEvent *e)
-{
-	TrayIcon *i, **p;
-	Window win = e->xany.window;
-
-	if (!tray)
-		return 0;
-	if (e->type == SelectionClear && e->xselectionclear.selection == trayselection) {
-		closetray();
-		drawbar(mons);
-		return 1;
-	}
-	if (e->type == ClientMessage && win == tray && e->xclient.format == 32
-	&& e->xclient.message_type == trayopcode && e->xclient.data.l[1] == 0) {
-		dockicon(e->xclient.data.l[2], e->xclient.data.l[0]);
-		return 1;
-	}
-	if (e->type == ConfigureRequest)
-		win = e->xconfigurerequest.window;
-	if (e->type == MapRequest)
-		win = e->xmaprequest.window;
-	if (!(i = trayicon(win)))
-		return 0;
-	switch (e->type) {
-	case PropertyNotify:
-		if (e->xproperty.atom == embedinfo)
-			maptrayicon(i);
-		break;
-	case MapRequest:
-		maptrayicon(i);
-		break;
-	case ResizeRequest:
-		i->width = iconwidth(e->xresizerequest.width, e->xresizerequest.height);
-		layouttray();
-		break;
-	case ConfigureRequest:
-		if (e->xconfigurerequest.value_mask & (CWWidth|CWHeight)) {
-			i->width = iconwidth(e->xconfigurerequest.width, e->xconfigurerequest.height);
-			layouttray();
-		}
-		break;
-	case ReparentNotify:
-		if (e->xreparent.parent == tray)
-			break;
-		XSelectInput(dpy, win, NoEventMask);
-		XRemoveFromSaveSet(dpy, win);
-		/* fall through */
-	case DestroyNotify:
-		for (p = &icons; *p != i; p = &(*p)->next);
-		*p = i->next;
-		free(i);
-		layouttray();
-	}
-	return 1;
-}
 
 /* function implementations */
 void
@@ -614,6 +402,7 @@ arrangemon(Monitor *m)
 	snprintf(m->ltsymbol, sizeof(m->ltsymbol), "%s", m->lt[m->sellt]->symbol);
 	if (m->lt[m->sellt]->arrange)
 		m->lt[m->sellt]->arrange(m);
+	markmonocle(m);
 }
 
 void
@@ -656,7 +445,7 @@ buttonpress(XEvent *e)
 			arg.ui = 1 << i;
 		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
 			click = ClkLtSymbol;
-		else if (ev->x > selmon->ww - (selmon == mons ? traywidth : 0) - (int)TEXTW(stext) + lrpad - 2)
+		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad - 2)
 			click = ClkStatusText;
 		else
 			click = ClkWinTitle;
@@ -697,7 +486,6 @@ cleanup(void)
 		while (m->stack)
 			unmanage(m->stack, 0);
 	XUngrabKey(dpy, AnyKey, AnyModifier, root);
-	closetray();
 	while (mons)
 		cleanupmon(mons);
 	for (i = 0; i < CurLast; i++)
@@ -785,8 +573,6 @@ configurenotify(XEvent *e)
 		if (updategeom() || dirty) {
 			drw_resize(drw, sw, bh);
 			updatebars();
-			if (tray)
-				layouttray();
 			for (m = mons; m; m = m->next) {
 				for (c = m->clients; c; c = c->next)
 					if (c->isfullscreen)
@@ -920,7 +706,6 @@ void
 drawbar(Monitor *m)
 {
 	int x, w, tw = 0;
-	int barwidth = m->ww - (m == mons ? traywidth : 0);
 	int boxs = drw->fonts->h / 9;
 	int boxw = drw->fonts->h / 6 + 2;
 	unsigned int i, occ = 0, urg = 0;
@@ -933,7 +718,7 @@ drawbar(Monitor *m)
 	if (m == selmon) { /* status is only drawn on selected monitor */
 		drw_setscheme(drw, scheme[SchemeNorm]);
 		tw = TEXTW(stext) - lrpad + 2; /* 2px right padding */
-		drw_text(drw, barwidth - tw, 0, tw, bh, 0, stext, 0);
+		drw_text(drw, m->ww - tw, 0, tw, bh, 0, stext, 0);
 	}
 
 	for (c = m->clients; c; c = c->next) {
@@ -956,9 +741,9 @@ drawbar(Monitor *m)
 	drw_setscheme(drw, scheme[SchemeNorm]);
 	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
 
-	if ((w = barwidth - tw - x) > bh) {
+	if ((w = m->ww - tw - x) > bh) {
 		if (m->sel) {
-			drw_setscheme(drw, scheme[m == selmon ? SchemeSel : SchemeNorm]);
+			drw_setscheme(drw, scheme[SchemeNorm]);
 			drw_text(drw, x, 0, w, bh, lrpad / 2, m->sel->name, 0);
 			if (m->sel->isfloating)
 				drw_rect(drw, x + boxs, boxs, boxw, boxw, m->sel->isfixed, 0);
@@ -967,7 +752,7 @@ drawbar(Monitor *m)
 			drw_rect(drw, x, 0, w, bh, 1, 1);
 		}
 	}
-	drw_map(drw, m->barwin, 0, 0, barwidth, bh);
+	drw_map(drw, m->barwin, 0, 0, m->ww, bh);
 }
 
 void
@@ -1260,6 +1045,7 @@ manage(Window w, XWindowAttributes *wa)
 
 	c = ecalloc(1, sizeof(Client));
 	c->win = w;
+	XDeleteProperty(dpy, w, dwmmonocle); /* left over from an earlier dwm */
 	/* geometry */
 	c->x = c->oldx = wa->x;
 	c->y = c->oldy = wa->y;
@@ -1333,6 +1119,32 @@ maprequest(XEvent *e)
 		manage(ev->window, &wa);
 }
 
+/* Tell clients whether they are in the monocle stack, so that st can turn
+ * opaque instead of showing the windows below it. */
+void
+markmonocle(Monitor *m)
+{
+	Client *c;
+	long on = 1;
+	int in;
+
+	for (c = m->clients; c; c = c->next) {
+		if (!ISVISIBLE(c))
+			continue;
+		in = m->lt[m->sellt]->arrange == monocle && !c->isfloating;
+		if (in == c->inmonocle)
+			continue;
+		c->inmonocle = in;
+		if (in)
+			XChangeProperty(dpy, c->win, dwmmonocle, XA_CARDINAL, 32,
+				PropModeReplace, (unsigned char *)&on, 1);
+		else
+			XDeleteProperty(dpy, c->win, dwmmonocle);
+		/* the size may not change, so announce the change */
+		configure(c);
+	}
+}
+
 void
 monocle(Monitor *m)
 {
@@ -1392,8 +1204,7 @@ movemouse(const Arg *arg)
 		case ConfigureRequest:
 		case Expose:
 		case MapRequest:
-			if (!trayevent(&ev))
-				handler[ev.type](&ev);
+			handler[ev.type](&ev);
 			break;
 		case MotionNotify:
 			if ((ev.xmotion.time - lasttime) <= (1000 / refreshrate))
@@ -1456,7 +1267,6 @@ reloadpalette(void)
 	int off = 0, len;
 	Monitor *m;
 	Client *c;
-	TrayIcon *t;
 
 	if (!gettextprop(root, XInternAtom(dpy, "_DWM_PALETTE", False), text, sizeof text))
 		return;
@@ -1486,12 +1296,6 @@ reloadpalette(void)
 		for (c = m->clients; c; c = c->next)
 			XSetWindowBorder(dpy, c->win,
 				scheme[c == selmon->sel ? SchemeSel : SchemeNorm][ColBorder].pixel);
-	if (tray) {
-		XSetWindowBackground(dpy, tray, scheme[SchemeNorm][ColBg].pixel);
-		XClearWindow(dpy, tray);
-		for (t = icons; t; t = t->next)
-			XClearArea(dpy, t->win, 0, 0, 0, 0, True);
-	}
 	drawbars();
 }
 
@@ -1602,8 +1406,7 @@ resizemouse(const Arg *arg)
 		case ConfigureRequest:
 		case Expose:
 		case MapRequest:
-			if (!trayevent(&ev))
-				handler[ev.type](&ev);
+			handler[ev.type](&ev);
 			break;
 		case MotionNotify:
 			if ((ev.xmotion.time - lasttime) <= (1000 / refreshrate))
@@ -1666,7 +1469,7 @@ run(void)
 	/* main event loop */
 	XSync(dpy, False);
 	while (running && !XNextEvent(dpy, &ev))
-		if (!trayevent(&ev) && handler[ev.type])
+		if (handler[ev.type])
 			handler[ev.type](&ev); /* call handler */
 }
 
@@ -1850,6 +1653,7 @@ setup(void)
 	wmatom[WMDelete] = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
 	wmatom[WMState] = XInternAtom(dpy, "WM_STATE", False);
 	wmatom[WMTakeFocus] = XInternAtom(dpy, "WM_TAKE_FOCUS", False);
+	dwmmonocle = XInternAtom(dpy, "_DWM_MONOCLE", False);
 	netatom[NetActiveWindow] = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False);
 	netatom[NetSupported] = XInternAtom(dpy, "_NET_SUPPORTED", False);
 	netatom[NetWMName] = XInternAtom(dpy, "_NET_WM_NAME", False);
@@ -1869,7 +1673,6 @@ setup(void)
 		scheme[i] = drw_scm_create(drw, colors[i], 3);
 	/* init bars */
 	updatebars();
-	inittray();
 	updatestatus();
 	/* supporting window for NetWMCheck */
 	wmcheckwin = XCreateSimpleWindow(dpy, root, 0, 0, 1, 1, 0, 0, 0);
