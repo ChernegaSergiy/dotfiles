@@ -2,7 +2,7 @@
 
 [![License: CSSM Unlimited License v2.0](https://img.shields.io/badge/License-CSSM%20Unlimited%20License%20v2.0-blue.svg?logo=opensourceinitiative)](LICENSE)
 
-A dwm desktop where every program takes its colors from one theme file.
+A dwm desktop where the theme file supplies colors to the theme-aware programs and session scripts.
 
 - `home/` mirrors the layout of your home directory.
 - Each program in `home/suckless/` comes with its source code and the `config.h` it was built with.
