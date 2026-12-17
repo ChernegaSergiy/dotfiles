@@ -435,7 +435,7 @@ draw_bar(void)
 			continue;
 		w = (int)drw_fontset_getwidth(drw, blocks[i]);
 		if (rx - w < lw)
-			break;
+			continue;
 		rx -= w;
 		drw_text(drw, rx, 0, (unsigned int)w, (unsigned int)bh, 0, blocks[i], 0);
 	}
