@@ -133,7 +133,7 @@ dwm-wallpaper loop           # a random theme every 15 minutes
 
 ### What a switch does
 
-1. `feh` sets the wallpaper, and the name of the theme goes to `~/.cache/dwm-wallpaper`.
+1. `feh` sets the wallpaper, and the name of the theme goes to `${XDG_CACHE_HOME:-$HOME/.cache}/dwm-wallpaper`.
 2. `dwm-wallpaper` writes the name to the `_DWM_PALETTE` property of the root window. dwm sees the change, reads the theme file again and recolors the bar and the borders.
 3. `dwm-theme-dunst` restarts Dunst, and `dwm-theme-st` recolors the open st terminals.
 4. The `DWM_*` palette goes to D-Bus and `systemd --user`.
