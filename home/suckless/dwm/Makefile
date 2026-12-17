@@ -2,6 +2,7 @@
 # See LICENSE file for copyright and license details.
 
 include config.mk
+THEME = $(firstword $(wildcard theme.h ../theme.h))
 
 SRC = drw.c dwm.c util.c
 OBJ = ${SRC:.c=.o}
@@ -9,9 +10,9 @@ OBJ = ${SRC:.c=.o}
 all: dwm
 
 .c.o:
-	${CC} -c ${CFLAGS} $<
+	${CC} -c ${CFLAGS} -I.. $<
 
-${OBJ}: config.h config.mk ../theme.h
+${OBJ}: config.h config.mk $(THEME)
 
 config.h:
 	cp config.def.h $@
@@ -24,7 +25,7 @@ clean:
 
 dist: clean
 	mkdir -p dwm-${VERSION}
-	cp -R LICENSE Makefile README config.def.h config.mk\
+	cp -R $(THEME) LICENSE Makefile README config.def.h config.mk\
 		dwm.1 drw.h util.h ${SRC} dwm.png transient.c dwm-${VERSION}
 	tar -cf dwm-${VERSION}.tar dwm-${VERSION}
 	gzip dwm-${VERSION}.tar

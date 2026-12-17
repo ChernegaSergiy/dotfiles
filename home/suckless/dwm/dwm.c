@@ -43,7 +43,7 @@
 
 #include "drw.h"
 #include "util.h"
-#include "../theme.h"
+#include "theme.h"
 
 /* macros */
 #define BUTTONMASK              (ButtonPressMask|ButtonReleaseMask)
