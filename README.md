@@ -29,10 +29,7 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 | `dmenu` | Launcher |
 | `slstatus` | Text in the status bar |
 | `slock` | Screen locker |
-| `dwm-control` | Live desktop controls and device selection |
-| `dwm-palette` | Searchable desktop commands |
-| `dwm-power` | Centered power and session menu |
-| `dwm-calendar` | Month calendar that drops down below the bar |
+| `dwm-control` | Desktop controls, device selection, calendar, search and session actions |
 | `dwm-greeter` | Login screen for `greetd` |
 | `yazi-fm1` | Lets other programs open Yazi on a given file through D-Bus |
 | `theme.h` | Header that reads the current theme file (not a program) |
@@ -42,7 +39,7 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 ### Requirements
 
 - A C compiler, `make` and `pkg-config`.
-- The X11 development packages listed in each program's `config.mk` or `Makefile`. `dwm-calendar`, `dwm-control`, `dwm-palette`, `dwm-power` and `dwm-greeter` require Xft and fontconfig. The calendar, control center, palette and power menu also require Xinerama.
+- The X11 development packages listed in each program's `config.mk` or `Makefile`. `dwm-control` and `dwm-greeter` require Xft and fontconfig. `dwm-control` also requires Xinerama.
 - The `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
 
 ### Copy the files
@@ -50,14 +47,14 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 - **New account:** copy the contents of `home/` into your home directory and keep the executable permissions.
 - **Existing account:** compare the files before you copy them.
 
-Keep `theme.h` and the shared `ui/` directory alongside the program directories in `~/suckless/`. The calendar, control center, palette and power menu compile their own copies of the shared drawing and popup code.
+Keep `theme.h` and the shared `ui/` directory alongside the program directories in `~/suckless/`. All control center pages share the drawing code and a single popup window.
 
 ### Build and install
 
 ```sh
 make -C ~/suckless/dwm
 install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm
-for app in dmenu dwm-calendar dwm-control dwm-palette dwm-power st slstatus yazi-fm1; do
+for app in dmenu dwm-control st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
 make -C ~/suckless/slock
@@ -141,13 +138,13 @@ dwm-wallpaper loop           # a random theme every 15 minutes
 3. `dwm-theme-dunst` restarts Dunst, and `dwm-theme-st` recolors the open st terminals.
 4. The `DWM_*` palette goes to D-Bus and `systemd --user`.
 
-Programs that start later (dmenu, dwm-calendar, dwm-control, dwm-palette, dwm-power, st) read the theme file when they start.
+Programs that start later (dmenu, dwm-control, st) read the theme file when they start.
 
 ### Who reads the theme file
 
 | Reader | How |
 | --- | --- |
-| dwm, dmenu, dwm-calendar, dwm-control, dwm-palette, dwm-power, st, dwm-greeter | `home/suckless/theme.h` |
+| dwm, dmenu, dwm-control, st, dwm-greeter | `home/suckless/theme.h` |
 | `dwm-start`, `dwm-wallpaper`, `dwm-askpass` and the other scripts | `~/.local/lib/dwm/theme.sh` |
 
 The C programs use a built-in dark palette when no theme can be read at startup.
@@ -158,7 +155,7 @@ reload fails or finds no usable terminal colors, `st` keeps its previous palette
 
 | Keys | Used for |
 | --- | --- |
-| `DWM_BG`, `DWM_FG`, `DWM_BORDER`, `DWM_ACCENT`, `DWM_ON_ACCENT` | dwm, dmenu, dwm-calendar, dwm-control, dwm-palette, dwm-power, the greeter |
+| `DWM_BG`, `DWM_FG`, `DWM_BORDER`, `DWM_ACCENT`, `DWM_ON_ACCENT` | dwm, dmenu, dwm-control, the greeter |
 | `DWM_ST_BG`, `DWM_ST_FG` | Terminal background and text |
 | `ST_0` ... `ST_15` | Terminal ANSI palette |
 | `DUNST_FRAME`, `DUNST_FG`, `DUNST_CRITICAL_FG` | Notifications |
@@ -233,7 +230,10 @@ Screenshots are saved to `~/Pictures` and copied to the clipboard.
 | `Alt` + left / right click on a tag | Move the window to the tag / add or remove the tag |
 | Left / right click on the layout symbol | Previous layout / monocle layout |
 | Middle click on the window title | Move the window to the master area |
-| Left click on the status text | Open the calendar |
+| Left click on the network or battery block | Open Wi-Fi or battery details |
+| Left click on the date or time | Open the calendar |
+| Left click on CPU or RAM | Open the control center |
+| Left click on the keyboard layout | Open command search |
 | Middle click on the status text | Open a terminal |
 | Right click on the status text | Open the control center |
 
@@ -251,58 +251,55 @@ confirmation dialogs move only the bottom edge.
 
 ## Control center
 
-Right-click the status text or choose **Центр керування** in the command palette.
-Run `dwm-control` directly, optionally with `audio`, `wifi`, `bluetooth` or `theme`.
-Add `--preview` to read live values and print requested actions without applying them.
+Right-click the status text to open `dwm-control`. Use `Alt+Shift+P` for
+system commands and `Alt+P` for the application launcher (`dmenu_run`).
+Run `dwm-control --help` to list pages. For example, `dwm-control audio`
+opens the audio page directly. Add `--preview` to read live values and
+print action requests without changing settings.
 
-- Type to filter the current page. Up/Down and Tab move the selection.
-- Use Left/Right or the wheel over a slider for 5% steps. Click the track to set a level.
-- Enter, Space or a click opens a page or toggles a setting. On volume and microphone rows this toggles mute.
-- Escape clears the filter, returns to the main page or closes the panel.
-- Audio lists default outputs and inputs. Wi-Fi opens `nmtui connect` in st for network selection.
-  Bluetooth lists paired devices. Selecting a theme runs `dwm-wallpaper` and closes the panel.
-
-The Makefile installs `control.sh` under `$PREFIX/lib/dwm/`. It uses `wpctl`,
-`pactl`, `jq`, `brightnessctl`, `dunstctl`, `nmcli`, `nmtui`, `bluetoothctl` and
-GNU `timeout`. The panel refreshes every three seconds while open.
-
-## Command palette
-
-`Alt+Shift+P` opens `dwm-palette` on the monitor under the pointer.
-Type Ukrainian or English search terms in any order, such as `знімок` or
-`screen area`. The list also matches shortcuts and program names.
-
-- Use Up/Down, Tab, Shift+Tab or the scroll wheel to move through results.
-- Enter or a left click runs the selected command. Escape or an outside click closes the palette.
-- Backspace removes one character. Ctrl+U clears the search.
-- Run `dwm-palette --preview` to print the selected label without executing a command.
-
-Edit `home/suckless/dwm-palette/config.h` and rebuild the palette to change
-the list. Commands run with fixed arguments. Search text is never executed.
-
-## Power menu
-
-Run `dwm-power` directly or select it in the command palette. It reads
-the current theme at launch. Edit `home/suckless/dwm-power/config.h` to
-change the Ukrainian labels or commands.
-
-- Use Up/Down, `j`/`k` or Tab to select an action. Press Enter or click to activate it.
-- Lock runs `/usr/local/bin/slock`. Suspend runs `systemctl suspend`.
-- Logout ends the current login session with `loginctl terminate-session self`.
-  Reboot and power off use `systemctl`. A `›` marks actions that ask for confirmation with Cancel selected.
-- Escape goes back or closes the menu. Clicking outside closes it.
-- Run `dwm-power --preview` to print the selected action without executing it.
-
-## Calendar
-
-`home/suckless/dwm-calendar/` is a month calendar built with `drw.c`. It drops down below the bar in the colors of the current theme. Left-click the status text to open it.
-
-| Key | Action |
+| Page | Controls |
 | --- | --- |
-| Left / Right arrow, scroll wheel | Change the month |
-| Up / Down arrow | Change the year |
-| `Home` | Return to today |
-| `Escape`, `q`, a click outside | Close |
+| `main` | Volume, brightness, microphone, Do Not Disturb and links to other pages |
+| `search` | Find pages, screenshots, playback controls and other desktop commands |
+| `calendar` | Browse months with Left/Right or the wheel, years with Up/Down, and return to today with Home or `t` |
+| `audio` | Adjust levels, mute and select default outputs and inputs |
+| `brightness` | Backlight slider and presets |
+| `wifi` | Toggle Wi-Fi or select a network using `nmtui connect` in st |
+| `bluetooth` | Toggle Bluetooth and connect or disconnect paired devices |
+| `display` | See active outputs and choose the primary XRandR output |
+| `battery` | Charge, status, capacity, power and cycle count when reported by the battery |
+| `notifications` | Pause Dunst or select a history entry to show it again |
+| `theme` | Apply a wallpaper and palette via `dwm-wallpaper` |
+| `power` | Lock, suspend, log out, reboot or shut down |
+
+### Navigation
+
+- Use Up/Down, Tab, Shift+Tab or the wheel to navigate. Enter or a click activates the row.
+- Use Left/Right or the wheel over a slider for 5% steps. Click the track to set a level.
+  Enter or Space on volume or microphone toggles mute. Enter on brightness opens presets.
+- Type to filter a list. Search matches Ukrainian and English keywords in any order.
+  Backspace removes one character and Ctrl+U clears the filter.
+- Escape clears the filter, goes back to the previous page or closes the window.
+  Clicking outside closes it. The power menu also supports `h`, `j`, `k` and `l`.
+- Lock runs `/usr/local/bin/slock`. Suspend runs `systemctl suspend`.
+  Logout ends the current login session with `loginctl terminate-session self`.
+  Logout, reboot and shutdown ask for confirmation with Cancel selected.
+
+### Configuration and compatibility
+
+Edit `home/suckless/dwm-control/config.h` for the page registry, shortcuts,
+commands and refresh interval. The Makefile installs a single binary and
+three links. `dwm-calendar`, `dwm-palette` and `dwm-power` open `calendar`,
+`search` and `power` respectively. Remove the old separate builds from
+custom installation scripts so they cannot overwrite the links.
+
+The dwm setting `STATUS_PAGES` maps the blocks separated by ` • ` in slstatus
+to pages. If the number of blocks differs, left click opens the calendar.
+Rebuild dwm and start a new session for changes to the bindings.
+
+The helper `$PREFIX/lib/dwm/control.sh` uses `wpctl`, `pactl`, `jq`,
+`brightnessctl`, `dunstctl`, `nmcli`, `nmtui`, `bluetoothctl`, `xrandr` and
+GNU `timeout`. Live device pages refresh every three seconds while open.
 
 ## Greeter
 

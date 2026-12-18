@@ -6,33 +6,31 @@
  *
  * See LICENSE file for copyright and license details.
  */
-#include <errno.h>
 #include <limits.h>
-#include <locale.h>
-#include <poll.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <time.h>
-#include <unistd.h>
 
-#include <X11/Xatom.h>
 #include <X11/Xlib.h>
-#include <X11/Xutil.h>
 #include <X11/Xft/Xft.h>
 #include <X11/keysym.h>
 
 #include "drw.h"
 #include "util.h"
 #include "popup.h"
-#include "config.h"
+#include "modules.h"
 
-#define COLS 7
-#define WEEKS 6
-#define ROWS (2 + WEEKS) /* title, weekdays, weeks */
+static const char *months[] = {
+	"Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень",
+	"Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень",
+};
 
-static Display *dpy;
-static Popup ui;
+/* the week starts on Monday; the last two are the weekend */
+static const char *weekdays[] = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд" };
+
+#define COLS CalendarCols
+#define ROWS CalendarRows
+
+static Popup *ui;
 static int cellw, rowh, pad;
 static int year, month;          /* shown, month is 0..11 */
 static struct tm today;
@@ -61,16 +59,16 @@ firstweekday(int y, int m)
 static void
 cell(int x, int y, int w, const char *text, int s)
 {
-	popup_text(&ui, s, x, y, w, text, 1);
+	popup_text(ui, s, x, y, w, text, 1);
 }
 
-static void
-draw(void)
+void
+calendar_draw(void)
 {
 	char buf[64];
 	int i, d, pos, n, s;
 
-	popup_begin(&ui, ROWS);
+	popup_begin(ui, ROWS);
 	cell(pad, pad, cellw, "‹", UiAccent);
 	snprintf(buf, sizeof buf, "%s %d", months[month], year);
 	cell(pad + cellw, pad, (COLS - 2) * cellw, buf, UiNormal);
@@ -91,7 +89,7 @@ draw(void)
 		cell(pad + pos % COLS * cellw, pad + (2 + pos / COLS) * rowh,
 		     cellw, buf, s);
 	}
-	popup_end(&ui);
+	popup_end(ui);
 }
 
 /* move by delta months, staying within the years 1..9999 */
@@ -104,7 +102,7 @@ shift(int delta)
 		return;
 	year = total / 12;
 	month = total % 12;
-	draw();
+	calendar_draw();
 }
 
 static void
@@ -112,23 +110,27 @@ showtoday(void)
 {
 	year = today.tm_year + 1900;
 	month = today.tm_mon;
-	draw();
+	calendar_draw();
 }
 
-static void
-setup(void)
+void
+calendar_init(Popup *popup)
 {
-	popup_init(&ui, dpy);
-	popup_open(&ui, "dwm-calendar", UiRight, COLS, ROWS, ButtonPressMask);
-	cellw = ui.cell;
-	rowh = ui.row;
-	pad = ui.pad;
+	ui = popup;
+	cellw = ui->cell;
+	rowh = ui->row;
+	pad = ui->pad;
+	time_t now = time(NULL);
+	if (now == (time_t)-1 || !localtime_r(&now, &today))
+		die("dwm-control: cannot determine the local date");
+	year = today.tm_year + 1900;
+	month = today.tm_mon;
 }
 
 /* Refresh today before handling input, even if the clock changed while idle.
  * Return the poll timeout in milliseconds, retrying clock errors in a minute. */
-static int
-refreshdate(void)
+int
+calendar_refresh(void)
 {
 	struct tm local, next;
 	time_t now = time(NULL), midnight;
@@ -142,7 +144,7 @@ refreshdate(void)
 			month = local.tm_mon;
 		}
 		today = local;
-		draw();
+		calendar_draw();
 	}
 	next = local;
 	next.tm_mday++;
@@ -157,91 +159,38 @@ refreshdate(void)
 	return (int)seconds * 1000;
 }
 
-static void
-run(void)
+/* Return 1 to go back and -1 for an outside click. */
+int
+calendar_event(XEvent *ev)
 {
-	struct pollfd fd = { .fd = ConnectionNumber(dpy), .events = POLLIN };
-	XEvent ev;
-	int x, y, timeout;
-
-	for (;;) {
-		timeout = refreshdate();
-		if (!XPending(dpy)) {
-			if (poll(&fd, 1, timeout) < 0) {
-				if (errno == EINTR)
-					continue;
-				die("dwm-calendar: poll:");
-			}
-			if (fd.revents & (POLLERR | POLLHUP | POLLNVAL))
-				return;
-			continue;
-		}
-		XNextEvent(dpy, &ev);
-		switch (ev.type) {
-		case Expose:
-			if (ev.xexpose.count == 0)
-				draw();
-			break;
-		case VisibilityNotify:
-			if (ev.xvisibility.state != VisibilityUnobscured)
-				XRaiseWindow(dpy, ui.win);
-			break;
-		case KeyPress:
-			switch (XLookupKeysym(&ev.xkey, 0)) {
-			case XK_Escape: case XK_q: return;
-			case XK_Left:   case XK_h: shift(-1); break;
-			case XK_Right:  case XK_l: shift(1); break;
-			case XK_Up:     case XK_k: shift(-12); break;
-			case XK_Down:   case XK_j: shift(12); break;
-			case XK_Home:   case XK_t: showtoday(); break;
-			}
-			break;
-		case ButtonPress:
-			x = ev.xbutton.x;
-			y = ev.xbutton.y;
-			if (ev.xbutton.button == Button4) {
-				shift(-1);
-			} else if (ev.xbutton.button == Button5) {
-				shift(1);
-			} else if (x < 0 || y < 0 || x >= ui.width || y >= ui.height) {
-				return;
-			} else if (ev.xbutton.button == Button1
-			           && y >= pad && y < pad + rowh) {
-				/* title row: arrows change the month, the name returns */
-				if (x < pad + cellw)
-					shift(-1);
-				else if (x >= pad + (COLS - 1) * cellw)
-					shift(1);
-				else
-					showtoday();
-			}
-			break;
+	if (ev->type == Expose && !ev->xexpose.count)
+		calendar_draw();
+	if (ev->type == KeyPress) {
+		switch (XLookupKeysym(&ev->xkey, 0)) {
+		case XK_Escape: case XK_q: return 1;
+		case XK_Left: case XK_h: shift(-1); break;
+		case XK_Right: case XK_l: shift(1); break;
+		case XK_Up: case XK_k: shift(-12); break;
+		case XK_Down: case XK_j: shift(12); break;
+		case XK_Home: case XK_t: showtoday(); break;
 		}
 	}
-}
-
-int
-main(void)
-{
-	time_t now;
-
-	if (!setlocale(LC_CTYPE, ""))
-		fputs("dwm-calendar: no locale support\n", stderr);
-	if (!(dpy = XOpenDisplay(NULL)))
-		die("dwm-calendar: cannot open display");
-
-	now = time(NULL);
-	if (now == (time_t)-1 || !localtime_r(&now, &today))
-		die("dwm-calendar: cannot determine the local date");
-	year = today.tm_year + 1900;
-	month = today.tm_mon;
-
-	setup();
-	run();
-
-	XUngrabPointer(dpy, CurrentTime);
-	XUngrabKeyboard(dpy, CurrentTime);
-	popup_free(&ui);
-	XCloseDisplay(dpy);
+	if (ev->type == ButtonPress) {
+		int x = ev->xbutton.x, y = ev->xbutton.y;
+		if (x < 0 || y < 0 || x >= ui->width || y >= ui->height)
+			return -1;
+		if (ev->xbutton.button == Button4)
+			shift(-1);
+		else if (ev->xbutton.button == Button5)
+			shift(1);
+		else if (ev->xbutton.button == Button1 && y >= pad && y < pad + rowh) {
+			if (x < pad + cellw)
+				shift(-1);
+			else if (x >= pad + (COLS - 1) * cellw)
+				shift(1);
+			else
+				showtoday();
+		}
+	}
 	return 0;
 }

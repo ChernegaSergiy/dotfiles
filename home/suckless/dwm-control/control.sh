@@ -59,17 +59,48 @@ devices() {
          (.description // .name), (if .name == $default then "✓" else "" end), -1] | @tsv'
 }
 
+backlight() {
+    light=$(brightnessctl -c backlight -m info | awk -F, '{sub(/%/,"",$4); print $4; exit}')
+    if [ -n "$light" ]; then
+        item brightness - "" "Яскравість" "$light%" "$light"
+    else
+        item info brightness "" "Яскравість" "Недоступно"
+    fi
+}
+
+battery() {
+    for dir in /sys/class/power_supply/BAT*; do
+        [ -r "$dir/capacity" ] || continue
+        item info charge "" "${dir##*/}" "$(cat "$dir/capacity")%"
+        case "$(cat "$dir/status")" in
+            Charging) status="Заряджається" ;;
+            Discharging) status="Розряджається" ;;
+            Full) status="Заряджено" ;;
+            *) status="Не заряджається" ;;
+        esac
+        item info status "" "Стан" "$status"
+        for unit in energy charge; do
+            [ -r "$dir/${unit}_full" ] && [ -r "$dir/${unit}_full_design" ] || continue
+            health=$(awk 'NR==1 {full=$1} NR==2 && $1>0 {printf "%.0f%%", full*100/$1}' \
+                "$dir/${unit}_full" "$dir/${unit}_full_design")
+            [ -z "$health" ] || item info health "" "Місткість від проєктної" "$health"
+            break
+        done
+        if [ -r "$dir/power_now" ]; then
+            item info rate "" "Потужність" "$(awk '{printf "%.1f W", $1/1000000}' "$dir/power_now")"
+        fi
+        if [ -r "$dir/cycle_count" ]; then
+            item info cycles "" "Цикли" "$(cat "$dir/cycle_count")"
+        fi
+    done
+}
+
 case "$1" in
 list)
     case "$2" in
     main)
         level volume "$sink" "" "Гучність"
-        light=$(brightnessctl -c backlight -m info | awk -F, '{sub(/%/,"",$4); print $4; exit}')
-        if [ -n "$light" ]; then
-            item brightness - "" "Яскравість" "$light%" "$light"
-        else
-            item info brightness "" "Яскравість" "Недоступно"
-        fi
+        backlight
         level mic "$source" "" "Мікрофон"
         toggle dnd "" "Не турбувати" "Увімкнено" "$(dunstctl is-paused)"
         item page audio "" "Звукові пристрої" "›"
@@ -79,12 +110,39 @@ list)
         item page bluetooth "" "Bluetooth" "$bt_hint  ›"
         current=$(head -n 1 "$cache" 2>/dev/null)
         item page theme "" "Тема" "${current:-—}  ›"
-        item lock - "" "Заблокувати екран" "Alt+Shift+X"
+        item page display "" "Монітори" "›"
+        item page calendar "" "Календар" "$(date +%d.%m)  ›"
+        item page notifications "" "Сповіщення" "$(dunstctl count history)  ›"
         battery=
         for file in /sys/class/power_supply/BAT*/capacity; do
             if [ -r "$file" ]; then battery="$(cat "$file")%  "; break; fi
         done
-        item power - "" "Живлення" "${battery}›" ;;
+        [ -z "$battery" ] || item page battery "" "Батарея" "${battery}›"
+        item page power "" "Живлення" "›"
+        item page search "" "Пошук команд" "Alt+Shift+P" ;;
+    brightness)
+        backlight
+        for pct in 10 25 50 75 100; do
+            item preset "$pct" "" "$pct%" ""
+        done ;;
+    battery)
+        battery
+        item page brightness "" "Яскравість" "›" ;;
+    display)
+        item info display "" "Вибрати основний монітор" ""
+        xrandr --query | awk '$2=="connected" {
+            primary = $3=="primary"; size = primary ? $4 : $3
+            if (size !~ /^[0-9]+x[0-9]+[+-]/) next
+            sub(/[+-].*/, "", size)
+            printf "primary\t%s\t\t%s\t%s%s\t-1\n", $1, $1, size, primary ? "  ✓" : ""
+        }'
+        item page brightness "" "Яскравість" "›" ;;
+    notifications)
+        toggle dnd "" "Не турбувати" "Увімкнено" "$(dunstctl is-paused)"
+        dunstctl history | jq -r '
+            .data[0][]? | select(.id.data != null) |
+            ["notify", .id.data, "", (.summary.data // "—")[:100],
+             (.appname.data // "")[:32], -1] | @tsv' ;;
     audio)
         level volume "$sink" "" "Гучність"
         level mic "$source" "" "Мікрофон"
@@ -135,6 +193,9 @@ act)
             0%) exec brightnessctl -c backlight set 1% ;;
             [0-9]*%|[0-9]*%+|[0-9]*%-) exec brightnessctl -c backlight set "$4" ;;
         esac ;;
+    preset) exec brightnessctl -c backlight set "$3%" ;;
+    primary) exec xrandr --output "$3" --primary ;;
+    notify) exec dunstctl history-pop "$3" ;;
     dnd) exec dunstctl set-paused toggle ;;
     wifi) exec nmcli radio wifi "$3" ;;
     bluetooth) exec bluetoothctl power "$3" ;;

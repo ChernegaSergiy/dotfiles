@@ -210,6 +210,7 @@ static void setup(void);
 static void seturgent(Client *c, int urg);
 static void showhide(Client *c);
 static void spawn(const Arg *arg);
+static void statusmenu(const Arg *arg);
 static void tag(const Arg *arg);
 static void tagmon(const Arg *arg);
 static void tile(Monitor *m);
@@ -448,9 +449,10 @@ buttonpress(XEvent *e)
 			arg.ui = 1 << i;
 		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
 			click = ClkLtSymbol;
-		else if (ev->x > selmon->ww - (int)TEXTW(stext) + lrpad - 2)
+		else if (ev->x >= selmon->ww - (int)TEXTW(stext) + lrpad - 2) {
 			click = ClkStatusText;
-		else
+			arg.i = ev->x - (selmon->ww - (int)TEXTW(stext) + lrpad - 2);
+		} else
 			click = ClkWinTitle;
 	} else if ((c = wintoclient(ev->window))) {
 		focus(c);
@@ -461,7 +463,8 @@ buttonpress(XEvent *e)
 	for (i = 0; i < LENGTH(buttons); i++)
 		if (click == buttons[i].click && buttons[i].func && buttons[i].button == ev->button
 		&& CLEANMASK(buttons[i].mask) == CLEANMASK(ev->state))
-			buttons[i].func(click == ClkTagBar && buttons[i].arg.i == 0 ? &arg : &buttons[i].arg);
+			buttons[i].func((click == ClkTagBar && buttons[i].arg.i == 0)
+			                || buttons[i].func == statusmenu ? &arg : &buttons[i].arg);
 }
 
 void
@@ -2086,6 +2089,35 @@ updatesizehints(Client *c)
 		c->maxa = c->mina = 0.0;
 	c->isfixed = (c->maxw && c->maxh && c->maxw == c->minw && c->maxh == c->minh);
 	c->hintsvalid = 1;
+}
+
+/* Resolve a status click using the same measured text as drawbar. Only
+ * configured page names reach spawn, never the contents of WM_NAME. */
+void
+statusmenu(const Arg *arg)
+{
+#ifdef STATUS_PAGES
+	static const char *const statuspages[] = { STATUS_PAGES };
+#else
+	static const char *const statuspages[] = { "calendar" };
+#endif
+	char text[sizeof stext], *at = text, *sep;
+	const char *cmd[] = { "dwm-control", "calendar", NULL };
+
+	memcpy(text, stext, sizeof text);
+	size_t i = 0, hit = 0;
+	while ((sep = strstr(at, " • "))) {
+		at = sep + strlen(" • ");
+		char saved = *at;
+		*at = '\0';
+		if (arg->i >= (int)drw_fontset_getwidth(drw, text))
+			hit = i + 1;
+		*at = saved;
+		i++;
+	}
+	if (i + 1 == LENGTH(statuspages))
+		cmd[1] = statuspages[hit];
+	spawn(&(Arg){ .v = cmd });
 }
 
 void

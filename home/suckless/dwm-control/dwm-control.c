@@ -18,22 +18,25 @@
 #include "drw.h"
 #include "popup.h"
 #include "util.h"
+#include "modules.h"
 #include "config.h"
 
 typedef struct {
 	char action[24], id[256], icon[16], label[512], hint[256];
 	int percent;
+	const char *keywords;
+	const Command *command;
 } Item;
 
-static const struct { const char *id, *title; } pages[] = {
-	{ "main", "Керування" }, { "audio", "Звук" }, { "wifi", "Wi-Fi" },
-	{ "bluetooth", "Bluetooth" }, { "theme", "Тема" },
-};
 static Display *dpy;
 static Popup ui;
 static Item items[128];
-static int visible[LENGTH(items)], count, total, rows, first, selected, page, previous, preview;
+static int visible[LENGTH(items)], count, total, rows, first, selected, page, preview;
 static wchar_t query[64];
+static struct { int page, selected; wchar_t query[64]; } history[PageCount];
+static int depth, saved;
+static const Command *confirm, *chosen;
+static long long opened;
 static char backend[PATH_MAX], output[65536];
 static size_t used;
 static int fd = -1, loading, acting, failed;
@@ -64,22 +67,32 @@ pageid(const char *id)
 static void
 filter(void)
 {
-	wchar_t key[1024];
+	wchar_t key[1024], words[LENGTH(query)];
 	total = 0;
 	for (int i = 0; i < count; i++) {
 		Item *r = &items[i];
 		if (*query) {
-			int n = swprintf(key, LENGTH(key), L"%s %s %s %s", r->label, r->hint, r->action, r->id);
+			const char *extra = r->keywords;
+			int id = pageid(r->id);
+			if (!extra && id >= 0)
+				extra = pages[id].keywords;
+			int n = swprintf(key, LENGTH(key), L"%s %s %s %s %s", r->label,
+			                  r->hint, r->action, r->id, extra ? extra : "");
 			if (n < 0)
 				continue;
 			for (int j = 0; j < n; j++)
 				key[j] = towlower(key[j]);
-			if (!wcsstr(key, query))
+			wcscpy(words, query);
+			wchar_t *state, *word = wcstok(words, L" ", &state);
+			while (word && wcsstr(key, word))
+				word = wcstok(NULL, L" ", &state);
+			if (word)
 				continue;
 		}
 		visible[total++] = i;
 	}
 	selected = MAX(0, MIN(selected, total - 1));
+	first = MIN(first, MAX(0, total - rows));
 	first = MIN(first, selected);
 	first = MAX(first, selected - rows + 1);
 }
@@ -91,6 +104,7 @@ parse(void)
 	count = 0;
 	while (count < (int)LENGTH(items) && (line = strsep(&rest, "\n"))) {
 		Item *r = &items[count];
+		*r = (Item){0};
 		char *fields[] = { r->action, r->id, r->icon, r->label, r->hint };
 		size_t sizes[] = { sizeof r->action, sizeof r->id, sizeof r->icon,
 		                   sizeof r->label, sizeof r->hint };
@@ -189,12 +203,31 @@ draw(void)
 	int w = drw_fontset_getwidth(ui.drw, hint);
 	int end = ui.width - 2 * ui.pad;
 	popup_begin(&ui, n + 1);
-	if (*query)
+	if (confirm) {
+		hint = "";
+		w = 0;
+		snprintf(title, sizeof title, "%s", confirm->question);
+	} else if (*query)
 		snprintf(title, sizeof title, "%ls", query);
 	else
 		snprintf(title, sizeof title, "%s", pages[page].title);
-	popup_text(&ui, UiAccent, ui.pad, ui.pad, ui.cell, page ? "‹" : "", 1);
-	popup_text(&ui, UiNormal, ui.pad + ui.cell, ui.pad, end - ui.cell - 2 * ui.pad - w, title, 0);
+	popup_text(&ui, UiAccent, ui.pad, ui.pad, ui.cell, depth || confirm ? "‹" : pages[page].icon, 1);
+	int start = ui.pad + ui.cell, room = end - start - ui.pad - w;
+	const char *text = title;
+	if (*query) {
+		while (*text && (int)drw_fontset_getwidth(ui.drw, text) + 2 > room) {
+			text++;
+			while ((*text & 0xc0) == 0x80)
+				text++;
+		}
+	}
+	popup_text(&ui, UiNormal, start, ui.pad, room, text, 0);
+	if (*query) {
+		int x = start + drw_fontset_getwidth(ui.drw, text);
+		int h = ui.drw->fonts->h;
+		drw_setscheme(ui.drw, ui.scheme[UiAccent]);
+		drw_rect(ui.drw, x, ui.pad + (ui.row - h) / 2, 2, h, 1, 0);
+	}
 	popup_text(&ui, UiAccent, end - w, ui.pad, w, hint, 0);
 	if (!total)
 		popup_item(&ui, 0, 0, "–", count ? "Нічого не знайдено" :
@@ -215,34 +248,115 @@ draw(void)
 			drw_rect(ui.drw, x, y - 1, pos, 3, 1, 0);
 		drw_rect(ui.drw, x + pos - 2, y - 4, 4, 9, 1, 0);
 	}
+	if (total > rows) {
+		int track = rows * ui.row;
+		int thumb = MAX(3, track * rows / total);
+		int y = ui.pad + ui.row + first * (track - thumb) / (total - rows);
+		drw_setscheme(ui.drw, ui.scheme[UiAccent]);
+		drw_rect(ui.drw, ui.width - ui.pad / 2, y, 2, thumb, 1, 0);
+	}
 	popup_end(&ui);
+}
+
+static void
+additem(const char *action, const char *id, const char *icon, const char *label,
+        const char *hint, const char *keywords, const Command *command)
+{
+	if (count == (int)LENGTH(items))
+		die("dwm-control: too many commands");
+	Item *r = &items[count++];
+	*r = (Item){ .percent = -1, .keywords = keywords, .command = command };
+	snprintf(r->action, sizeof r->action, "%s", action);
+	snprintf(r->id, sizeof r->id, "%s", id);
+	snprintf(r->icon, sizeof r->icon, "%s", icon);
+	snprintf(r->label, sizeof r->label, "%s", label);
+	snprintf(r->hint, sizeof r->hint, "%s", hint);
+}
+
+static void
+static_page(void)
+{
+	count = 0;
+	if (confirm) {
+		additem("cancel", "-", "×", "Скасувати", "Esc", "", NULL);
+		additem("confirm", "-", confirm->icon, confirm->label, "", "", confirm);
+	} else {
+		if (page == Search) {
+			for (int i = 0; i < PageCount; i++)
+				if (i != Search)
+					additem("page", pages[i].id, pages[i].icon, pages[i].title,
+					        "›", pages[i].keywords, NULL);
+		}
+		const Command *cmd = page == Power ? power : commands;
+		size_t n = page == Power ? LENGTH(power) : LENGTH(commands);
+		for (size_t i = 0; i < n; i++)
+			additem("command", "-", cmd[i].icon, cmd[i].label, cmd[i].hint,
+			        cmd[i].keywords, cmd + i);
+	}
+	filter();
+}
+
+static void
+enter(int next, int index, const wchar_t *search)
+{
+	page = next;
+	selected = index;
+	first = total = count = failed = 0;
+	wcscpy(query, search);
+	refresh = 0;
+	dirty = 1;
+	int cols = page == Calendar ? CalendarCols : page == Power ? 7 : columns;
+	int lines = page == Calendar ? CalendarRows : rows + 1;
+	Anchor anchor = page == Power || page == Search ? UiCenter : UiRight;
+	if (!ui.win)
+		popup_open(&ui, "dwm-control", anchor, cols, lines, ButtonPressMask | PointerMotionMask);
+	else
+		popup_layout(&ui, anchor, cols, lines);
+	if (page == Calendar)
+		calendar_init(&ui);
+	else if (page == Power || page == Search)
+		static_page();
 }
 
 static void
 navigate(int next)
 {
-	if (next < 0)
+	if (next < 0 || next == page)
 		return;
-	if (!page)
-		previous = total ? visible[selected] : 0;
-	page = next;
-	selected = first = total = count = failed = 0;
-	query[0] = 0;
-	refresh = 0;
-	if (!page)
-		selected = previous;
+	if (next == Calendar && (ui.available < CalendarRows || ui.span < CalendarCols * ui.cell + 2 * ui.pad)) {
+		failed = 1;
+		return;
+	}
+	/* Main and search link to each other. Never grow a cycle in history. */
+	for (int i = 0; i < depth; i++) {
+		if (history[i].page == next) {
+			depth = i;
+			enter(next, history[i].selected, history[i].query);
+			return;
+		}
+	}
+	history[depth].page = page;
+	history[depth].selected = selected;
+	wcscpy(history[depth].query, query);
+	depth++;
+	enter(next, 0, L"");
 }
 
 static int
 back(void)
 {
-	if (*query) {
+	if (confirm) {
+		confirm = NULL;
+		selected = saved;
+		static_page();
+	} else if (*query) {
 		query[0] = 0;
 		selected = first = 0;
 		filter();
-	} else if (page)
-		navigate(0);
-	else
+	} else if (depth) {
+		depth--;
+		enter(history[depth].page, history[depth].selected, history[depth].query);
+	} else
 		return 1;
 	return 0;
 }
@@ -263,9 +377,31 @@ activate(int delta, int value)
 	if (!total)
 		return NULL;
 	Item *r = &items[visible[selected]];
+	if (!strcmp(r->action, "cancel")) {
+		back();
+		return NULL;
+	}
+	if (r->command && !delta) {
+		const Command *command = r->command;
+		if (command->question && !confirm) {
+			confirm = command;
+			opened = now();
+			saved = selected;
+			selected = first = 0;
+			query[0] = 0;
+			static_page();
+			return NULL;
+		}
+		chosen = command;
+		return "command";
+	}
 	if (!strcmp(r->action, "page")) {
 		if (!delta)
 			navigate(pageid(r->id));
+		return NULL;
+	}
+	if (page == Main && !delta && value < 0 && !strcmp(r->action, "brightness")) {
+		navigate(Brightness);
 		return NULL;
 	}
 	if ((delta && r->percent < 0) || !strcmp(r->action, "info")
@@ -283,7 +419,7 @@ activate(int delta, int value)
 		fflush(stdout);
 		return NULL;
 	}
-	if (!strcmp(r->action, "power") || !strcmp(r->action, "lock") || !strcmp(r->action, "nmtui"))
+	if (!strcmp(r->action, "nmtui"))
 		return r->action;
 	/* Accumulate wheel steps while a previous command is still running. */
 	if (queued && delta && !strcmp(pending.action, r->action)
@@ -308,19 +444,24 @@ run(XIC ic)
 	const char *launch = NULL;
 
 	for (;;) {
+		int local = page == Calendar || page == Power || page == Search;
 		if (fd < 0 && queued) {
 			queued = failed = 0;
 			start(&pending, operation);
 			dirty = 1;
-		} else if (fd < 0 && now() >= refresh)
+		} else if (!local && fd < 0 && now() >= refresh)
 			start(NULL, NULL);
+		int timeout = page == Calendar ? calendar_refresh() : -1;
 		if (dirty) {
-			draw();
+			if (page == Calendar)
+				calendar_draw();
+			else
+				draw();
 			dirty = 0;
 		}
 		if (!XPending(dpy)) {
 			struct pollfd fds[] = { { ConnectionNumber(dpy), POLLIN, 0 }, { fd, POLLIN, 0 } };
-			int delay = fd < 0 ? (int)MAX(0, refresh - now()) : -1;
+			int delay = !local && fd < 0 ? (int)MAX(0, refresh - now()) : timeout;
 			if (poll(fds, 2, delay) < 0) {
 				if (errno == EINTR)
 					continue;
@@ -338,6 +479,12 @@ run(XIC ic)
 		if (XFilterEvent(&ev, None) || (ev.type != Expose && ev.type != KeyPress
 		    && ev.type != ButtonPress && ev.type != MotionNotify))
 			continue;
+		if (page == Calendar) {
+			int result = calendar_event(&ev);
+			if (result < 0 || (result && back()))
+				return NULL;
+			continue;
+		}
 		dirty = 1;
 		if (ev.type == ButtonPress || ev.type == MotionNotify) {
 			int click = ev.type == ButtonPress;
@@ -346,12 +493,29 @@ run(XIC ic)
 			int hit = popup_hit(&ui, x, y);
 			if (click && (x < 0 || x >= ui.width || y < 0 || y >= ui.height))
 				return NULL;
-			if (click && page && y < ui.pad + ui.row && ev.xbutton.button == Button1) {
-				back();
+			if (click && y < ui.pad + ui.row && ev.xbutton.button == Button1) {
+				if (depth || confirm || *query)
+					back();
+				else if (page == Main)
+					navigate(Search);
 				continue;
 			}
 			if (hit < 0 || first + hit >= total)
 				continue;
+			if (confirm && (!click || ev.xbutton.button != Button1 || now() - opened < 500))
+				continue;
+			if (click && (ev.xbutton.button == Button4 || ev.xbutton.button == Button5)) {
+				int d = ev.xbutton.button == Button4 ? 1 : -1;
+				if (items[visible[first + hit]].percent >= 0) {
+					selected = first + hit;
+					activate(d, -1);
+				} else if (total > rows) {
+					first = MAX(0, MIN(total - rows, first - d));
+					selected = first + hit;
+				} else
+					move(-d);
+				continue;
+			}
 			selected = first + hit;
 			if (click && ev.xbutton.button == Button1) {
 				Item *r = &items[visible[selected]];
@@ -362,13 +526,6 @@ run(XIC ic)
 					value = (x - left) * 100 / len;
 				launch = activate(0, value);
 			}
-			if (click && (ev.xbutton.button == Button4 || ev.xbutton.button == Button5)) {
-				int d = ev.xbutton.button == Button4 ? 1 : -1;
-				if (items[visible[selected]].percent >= 0)
-					activate(d, -1);
-				else
-					move(-d);
-			}
 		} else if (ev.type == KeyPress) {
 			int n = XwcLookupString(ic, &ev.xkey, buf, LENGTH(buf), &key, &status);
 			size_t len = wcslen(query);
@@ -376,17 +533,25 @@ run(XIC ic)
 				continue;
 			if (status == XLookupChars)
 				key = NoSymbol;
+			if (page == Power) {
+				switch (key) {
+				case XK_h: case XK_k: case XK_Left: key = XK_Up; break;
+				case XK_l: case XK_j: case XK_Right: key = XK_Down; break;
+				default: break;
+				}
+			}
 			switch (key) {
 			case XK_Escape:
 				if (back())
 					return NULL;
 				break;
 			case XK_Up: case XK_ISO_Left_Tab: move(-1); break;
-			case XK_Tab: case XK_Down: move(1); break;
+			case XK_Tab: move(ev.xkey.state & ShiftMask ? -1 : 1); break;
+			case XK_Down: move(1); break;
 			case XK_Left: case XK_Right:
 				if (total && items[visible[selected]].percent >= 0)
 					activate(key == XK_Right ? 1 : -1, -1);
-				else if (key == XK_Left && page)
+				else if (key == XK_Left && depth)
 					back();
 				else if (key == XK_Right && total && !strcmp(items[visible[selected]].action, "page"))
 					activate(0, -1);
@@ -398,7 +563,13 @@ run(XIC ic)
 				}
 				/* fall through */
 			default:
-				if (n == 1 && iswprint(buf[0]) && len + 1 < LENGTH(query)) {
+				if (page == Power)
+					break;
+				if ((ev.xkey.state & ControlMask) && key == XK_u) {
+					query[0] = 0;
+					selected = first = 0;
+					filter();
+				} else if (n == 1 && iswprint(buf[0]) && len + 1 < LENGTH(query)) {
 					query[len] = towlower(buf[0]);
 					query[len + 1] = 0;
 					selected = first = 0;
@@ -433,14 +604,26 @@ main(int argc, char **argv)
 	strcpy(base, "/../lib/dwm/control.sh");
 	if (access(backend, X_OK))
 		strcpy(base, "/control.sh");
-	if (access(backend, X_OK))
-		die("dwm-control: control.sh not found");
+
+	const char *name = strrchr(argv[0], '/');
+	name = name ? name + 1 : argv[0];
+	if (!strcmp(name, "dwm-calendar")) page = Calendar;
+	if (!strcmp(name, "dwm-power")) page = Power;
+	if (!strcmp(name, "dwm-palette")) page = Search;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--preview"))
 			preview = 1;
-		else if ((page = pageid(argv[i])) < 0)
-			die("usage: dwm-control [--preview] [main|audio|wifi|bluetooth|theme]");
+		else if (!strcmp(argv[i], "--help")) {
+			printf("usage: dwm-control [--preview] [page]\npages:");
+			for (int j = 0; j < PageCount; j++)
+				printf(" %s", pages[j].id);
+			putchar('\n');
+			return 0;
+		} else if ((page = pageid(argv[i])) < 0)
+			die("unknown page (see dwm-control --help)");
 	}
+	if (access(backend, X_OK) && page != Calendar && page != Power)
+		die("dwm-control: control.sh not found");
 	setlocale(LC_CTYPE, "");
 	if (!(dpy = XOpenDisplay(NULL)))
 		die("dwm-control: cannot open display");
@@ -452,7 +635,9 @@ main(int argc, char **argv)
 	rows = MIN(maxrows, ui.available - 1);
 	if (rows < 1)
 		die("dwm-control: monitor too small");
-	popup_open(&ui, "dwm-control", UiRight, columns, rows + 1, ButtonPressMask | PointerMotionMask);
+	if (page == Calendar && (ui.available < CalendarRows || ui.span < CalendarCols * ui.cell + 2 * ui.pad))
+		die("dwm-control: monitor too small for calendar");
+	enter(page, 0, L"");
 	XIC ic = XCreateIC(im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
 	                  XNClientWindow, ui.win, XNFocusWindow, ui.win, NULL);
 	if (!ic)
@@ -463,10 +648,14 @@ main(int argc, char **argv)
 	XCloseIM(im);
 	popup_free(&ui);
 	XCloseDisplay(dpy);
-	if (launch && !strcmp(launch, "lock"))
-		execl("/usr/local/bin/slock", "slock", (char *)NULL);
-	if (launch && !strcmp(launch, "power"))
-		execlp("dwm-power", "dwm-power", (char *)NULL);
+	if (chosen) {
+		if (preview) {
+			puts(chosen->label);
+			return 0;
+		}
+		execvp(chosen->argv[0], chosen->argv);
+		die("dwm-control: cannot start %s:", chosen->argv[0]);
+	}
 	if (launch && !strcmp(launch, "nmtui"))
 		execlp("st", "st", "-e", "nmtui", "connect", (char *)NULL);
 	if (launch)

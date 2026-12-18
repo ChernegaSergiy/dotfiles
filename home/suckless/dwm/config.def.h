@@ -103,9 +103,13 @@ static const Key keys[] = {
 	{ 0,                            XF86XK_AudioPrev,         spawn,          SHCMD("playerctl previous") },
 	{ 0,                            XK_Print,                 spawn,          SHCMD("dwm-screenshot area") },
 	{ ShiftMask,                    XK_Print,                 spawn,          SHCMD("dwm-screenshot full") },
+	{ MODKEY|ShiftMask,             XK_p,      spawn,          SHCMD("dwm-control search") },
 	{ MODKEY|ShiftMask,             XK_x,      spawn,          SHCMD("/usr/local/bin/slock") },
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
 };
+
+/* slstatus blocks separated by " • ", including date and time. */
+#define STATUS_PAGES "wifi", "main", "main", "battery", "search", "calendar", "calendar"
 
 /* button definitions */
 /* click can be ClkTagBar, ClkLtSymbol, ClkStatusText, ClkWinTitle, ClkClientWin, or ClkRootWin */
@@ -114,7 +118,7 @@ static const Button buttons[] = {
 	{ ClkLtSymbol,          0,              Button1,        setlayout,      {0} },
 	{ ClkLtSymbol,          0,              Button3,        setlayout,      {.v = &layouts[2]} },
 	{ ClkWinTitle,          0,              Button2,        zoom,           {0} },
-	{ ClkStatusText,        0,              Button1,        spawn,          SHCMD("dwm-calendar") },
+	{ ClkStatusText,        0,              Button1,        statusmenu,     {0} },
 	{ ClkStatusText,        0,              Button2,        spawn,          {.v = termcmd } },
 	{ ClkStatusText,        0,              Button3,        spawn,          SHCMD("dwm-control") },
 	{ ClkClientWin,         MODKEY,         Button1,        movemouse,      {0} },

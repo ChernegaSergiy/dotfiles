@@ -5,11 +5,12 @@ typedef struct {
 	Drw *drw;
 	Window win;
 	Clr *scheme[UiSchemeCount];
-	int x, y, available, width, height, row, pad, cell;
+	int origin, span, x, y, available, width, height, row, pad, cell;
 } Popup;
 
 void popup_init(Popup *p, Display *dpy);
 void popup_open(Popup *p, char *name, Anchor anchor, int cols, int rows, unsigned int events);
+void popup_layout(Popup *p, Anchor anchor, int cols, int rows);
 void popup_begin(Popup *p, int rows);
 void popup_end(Popup *p);
 void popup_free(Popup *p);

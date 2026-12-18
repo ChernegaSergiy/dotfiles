@@ -7,7 +7,7 @@ CPPFLAGS = -D_DEFAULT_SOURCE -D_BSD_SOURCE -D_XOPEN_SOURCE=700L
 CFLAGS   = -std=c99 -Wall -Wextra -Os ${INCS} ${CPPFLAGS}
 LDFLAGS  = ${LIBS}
 
-OBJ = $(APP).o drw.o util.o popup.o
+OBJ = $(APP).o $(MODULES) drw.o util.o popup.o
 
 all: $(APP)
 
@@ -31,7 +31,6 @@ clean:
 
 install: all
 	mkdir -p ${DESTDIR}${PREFIX}/bin
-	cp -f $(APP) ${DESTDIR}${PREFIX}/bin
-	chmod 755 ${DESTDIR}${PREFIX}/bin/$(APP)
+	install -m 755 $(APP) ${DESTDIR}${PREFIX}/bin/$(APP)
 
 .PHONY: all clean install

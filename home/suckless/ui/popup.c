@@ -130,25 +130,32 @@ popup_init(Popup *p, Display *dpy)
 	p->row = UI_ROW_HEIGHT(fh);
 	p->pad = UI_PADDING(fh);
 	p->cell = UI_CELL_WIDTH(fh);
-	p->x = m.x;
+	p->origin = m.x;
+	p->win = None;
 	p->y = m.y + bar;
-	p->width = m.w - 2 * UI_BORDER;
+	p->span = m.w - 2 * UI_BORDER;
 	p->available = (m.h - bar - 2 * (p->pad + UI_BORDER)) / p->row;
+}
+
+void
+popup_layout(Popup *p, Anchor anchor, int cols, int rows)
+{
+	int w = MIN(p->span, cols * p->cell + 2 * p->pad);
+	if (rows > p->available || rows < 1 || w < 5 * p->cell)
+		die("dwm-control: monitor too small");
+	p->x = p->origin + (p->span - w) / (anchor == UiRight ? 1 : 2);
+	p->width = w;
+	p->height = rows * p->row + 2 * p->pad;
+	drw_resize(p->drw, w, p->height);
+	if (p->win)
+		XMoveResizeWindow(p->drw->dpy, p->win, p->x, p->y, w, p->height);
 }
 
 void
 popup_open(Popup *p, char *name, Anchor anchor, int cols, int rows, unsigned int events)
 {
-	int w = cols * p->cell + 2 * p->pad;
-	if (anchor == UiCenter)
-		w = MIN(p->width, w);
-	if (rows > p->available || rows < 1 || w > p->width || w < 5 * p->cell)
-		die("%s: monitor too small", name);
-	p->x += (p->width - w) / (anchor == UiRight ? 1 : 2);
-	p->width = w;
-	p->height = rows * p->row + 2 * p->pad;
-	drw_resize(p->drw, w, p->height);
-	p->win = openwindow(p->drw->dpy, name, p->x, p->y, w, p->height,
+	popup_layout(p, anchor, cols, rows);
+	p->win = openwindow(p->drw->dpy, name, p->x, p->y, p->width, p->height,
 	                    p->scheme[UiNormal][ColBg].pixel,
 	                    p->scheme[UiBorder][ColFg].pixel, events);
 }

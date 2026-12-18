@@ -41,7 +41,7 @@ theme_st_fallback(char pal[19][8])
 	memcpy(pal, defaults, sizeof defaults);
 }
 
-/* The colors that dwm, dmenu, dwm-calendar and the greeter share. */
+/* The colors that dwm, dmenu, dwm-control and the greeter share. */
 enum { ThemeBg, ThemeFg, ThemeBorder, ThemeAccent, ThemeOnAccent,
        ThemeStBg, ThemeStFg, ThemeLast };
 
