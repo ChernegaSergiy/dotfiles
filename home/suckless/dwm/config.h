@@ -107,6 +107,7 @@ static const Key keys[] = {
 	{ 0,                            XF86XK_AudioPrev,         spawn,          SHCMD("playerctl previous") },
 	{ 0,                            XK_Print,                 spawn,          SHCMD("dwm-screenshot area") },
 	{ ShiftMask,                    XK_Print,                 spawn,          SHCMD("dwm-screenshot full") },
+	{ MODKEY|ShiftMask,             XK_p,      spawn,          SHCMD("dwm-palette") },
 	{ MODKEY|ShiftMask,             XK_x,      spawn,          SHCMD("/usr/local/bin/slock") },
 	{ MODKEY|ShiftMask,             XK_q,      quit,           {0} },
 };

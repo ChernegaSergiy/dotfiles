@@ -20,7 +20,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xft/Xft.h>
-#include <X11/extensions/Xinerama.h>
+#include "popup.h"
 #include <X11/keysym.h>
 
 #include "drw.h"
@@ -143,58 +143,10 @@ showtoday(void)
 	draw();
 }
 
-/* The click or the key that started us may still hold a grab; retry. */
-static void
-grab(void)
-{
-	struct timespec ts = { .tv_sec = 0, .tv_nsec = 1000000 };
-	int i, keyboard = 0, pointer = 0;
-
-	for (i = 0; i < 1000; i++) {
-		if (!keyboard)
-			keyboard = XGrabKeyboard(dpy, root, True, GrabModeAsync,
-				GrabModeAsync, CurrentTime) == GrabSuccess;
-		if (!pointer)
-			pointer = XGrabPointer(dpy, win, False, ButtonPressMask,
-				GrabModeAsync, GrabModeAsync, None, None,
-				CurrentTime) == GrabSuccess;
-		if (keyboard && pointer)
-			return;
-		nanosleep(&ts, NULL);
-	}
-	die("dwm-calendar: cannot grab keyboard and pointer");
-}
-
-/* place the window below the bar, at the right edge of the pointer's monitor */
-static void
-position(int *x, int *y)
-{
-	XineramaScreenInfo *info;
-	Window w;
-	int i, n, px = 0, py = 0, di;
-	unsigned int du;
-	int mx = 0, my = 0, mw = DisplayWidth(dpy, screen);
-
-	if ((info = XineramaQueryScreens(dpy, &n))) {
-		XQueryPointer(dpy, root, &w, &w, &px, &py, &di, &di, &du);
-		for (i = 0; i < n; i++)
-			if (i == 0 || (px >= info[i].x_org && px < info[i].x_org + info[i].width
-			    && py >= info[i].y_org && py < info[i].y_org + info[i].height)) {
-				mx = info[i].x_org;
-				my = info[i].y_org;
-				mw = info[i].width;
-			}
-		XFree(info);
-	}
-	*x = mx + mw - winw - 2; /* 2: the window border */
-	*y = my + drw->fonts->h + 8; /* the height of the dwm bar */
-}
-
 static void
 setup(void)
 {
-	XSetWindowAttributes swa;
-	XClassHint ch = { "dwm-calendar", "dwm-calendar" };
+	MonitorRect monitor = popup_monitor(dpy);
 	Clr border;
 	const char *names[2];
 	int i, x, y;
@@ -225,17 +177,10 @@ setup(void)
 	winh = ROWS * rowh + 2 * pad;
 	drw_resize(drw, winw, winh);
 
-	position(&x, &y);
-	swa.override_redirect = True;
-	swa.background_pixel = scheme[SchemeNorm][ColBg].pixel;
-	swa.border_pixel = border.pixel;
-	swa.event_mask = ExposureMask | KeyPressMask | VisibilityChangeMask;
-	win = XCreateWindow(dpy, root, x, y, winw, winh, 1,
-		CopyFromParent, CopyFromParent, CopyFromParent,
-		CWOverrideRedirect | CWBackPixel | CWBorderPixel | CWEventMask, &swa);
-	XSetClassHint(dpy, win, &ch);
-	XMapRaised(dpy, win);
-	grab();
+	x = monitor.x + monitor.w - winw - 2;
+	y = monitor.y + drw->fonts->h + 8;
+	win = popup_open(dpy, "dwm-calendar", x, y, winw, winh,
+	                 scheme[SchemeNorm][ColBg].pixel, border.pixel, ButtonPressMask);
 }
 
 /* Refresh today before handling input, even if the clock changed while idle.
