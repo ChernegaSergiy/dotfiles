@@ -18,7 +18,7 @@ OBJ = dwm-greeter.o drw.o greetd.o session.o util.o
 dwm-greeter: ${OBJ}
 	${CC} -o $@ ${OBJ} ${LDFLAGS}
 
-dwm-greeter.o: dwm-greeter.c drw.h greetd.h session.h util.h ../theme.h
+dwm-greeter.o: dwm-greeter.c drw.h greetd.h session.h util.h ../theme.h ../ui/metrics.h
 greetd.o: greetd.c greetd.h
 session.o: session.c session.h util.h
 drw.o: drw.c drw.h util.h

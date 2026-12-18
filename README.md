@@ -235,6 +235,18 @@ Screenshots are saved to `~/Pictures` and copied to the clipboard.
 | Left click on the status text | Open the calendar |
 | Middle click on the status text | Open a terminal |
 
+## Desktop appearance
+
+The dwm bar, greeter and popups share the fonts and row height in
+`home/suckless/ui/metrics.h`. Rebuild each program after changing those settings.
+The popups use the same one-pixel border, half-font padding and accent colors.
+Their widths are measured in calendar cells.
+
+`ui/popup.c` positions the calendar at the right edge and centers the menus
+on the monitor under the pointer. Each popup starts directly below the visible
+dwm bar or at the top of the monitor when the bar is hidden. Filtering and
+confirmation dialogs move only the bottom edge.
+
 ## Command palette
 
 `Alt+Shift+P` opens `dwm-palette` on the monitor under the pointer.
@@ -253,12 +265,12 @@ the list. Commands run with fixed arguments. Search text is never executed.
 
 Run `dwm-power` directly or select it in the command palette. It reads
 the current theme at launch. Edit `home/suckless/dwm-power/config.h` to
-change the Ukrainian labels, fonts or commands.
+change the Ukrainian labels or commands.
 
-- Use Left/Right, `h`/`l` or Tab to select an action. Press Enter or click to activate it.
+- Use Up/Down, `j`/`k` or Tab to select an action. Press Enter or click to activate it.
 - Lock runs `/usr/local/bin/slock`. Suspend runs `systemctl suspend`.
 - Logout ends the current login session with `loginctl terminate-session self`.
-  Reboot and power off use `systemctl`. All three ask for confirmation with Cancel selected.
+  Reboot and power off use `systemctl`. A `›` marks actions that ask for confirmation with Cancel selected.
 - Escape goes back or closes the menu. Clicking outside closes it.
 - Run `dwm-power --preview` to print the selected action without executing it.
 

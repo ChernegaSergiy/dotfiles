@@ -20,18 +20,11 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xft/Xft.h>
-#include "popup.h"
 #include <X11/keysym.h>
 
 #include "drw.h"
 #include "util.h"
-#include "../theme.h"
-
-/* the first colors of ThemeColors, in the same order */
-enum { ColorBg = ThemeBg, ColorFg = ThemeFg, ColorBorder = ThemeBorder,
-       ColorAccent = ThemeAccent, ColorOnAccent = ThemeOnAccent, ColorLast };
-enum { SchemeNorm, SchemeToday, SchemeAccent, SchemeLast };
-
+#include "popup.h"
 #include "config.h"
 
 #define COLS 7
@@ -39,26 +32,10 @@ enum { SchemeNorm, SchemeToday, SchemeAccent, SchemeLast };
 #define ROWS (2 + WEEKS) /* title, weekdays, weeks */
 
 static Display *dpy;
-static Window root, win;
-static Drw *drw;
-static Clr *scheme[SchemeLast];
-static int screen;
-static int cellw, rowh, pad, winw, winh;
+static Popup ui;
+static int cellw, rowh, pad;
 static int year, month;          /* shown, month is 0..11 */
 static struct tm today;
-static ThemeColors theme;
-static const char *colors[ColorLast];
-
-/* Take the colors of the current theme file. */
-static void
-loadcolors(void)
-{
-	int i;
-
-	theme_colors(&theme);
-	for (i = 0; i < ColorLast; i++)
-		colors[i] = theme.c[i];
-}
 
 static int
 daysinmonth(int y, int m)
@@ -84,10 +61,7 @@ firstweekday(int y, int m)
 static void
 cell(int x, int y, int w, const char *text, int s)
 {
-	int tw = drw_fontset_getwidth(drw, text);
-
-	drw_setscheme(drw, scheme[s]);
-	drw_text(drw, x, y, w, rowh, w > tw ? (w - tw) / 2 : 0, text, 0);
+	popup_text(&ui, s, x, y, w, text, 1);
 }
 
 static void
@@ -96,30 +70,28 @@ draw(void)
 	char buf[64];
 	int i, d, pos, n, s;
 
-	drw_setscheme(drw, scheme[SchemeNorm]);
-	drw_rect(drw, 0, 0, winw, winh, 1, 1);
-
-	cell(pad, pad, cellw, "‹", SchemeAccent);
+	popup_begin(&ui, ROWS);
+	cell(pad, pad, cellw, "‹", UiAccent);
 	snprintf(buf, sizeof buf, "%s %d", months[month], year);
-	cell(pad + cellw, pad, (COLS - 2) * cellw, buf, SchemeNorm);
-	cell(pad + (COLS - 1) * cellw, pad, cellw, "›", SchemeAccent);
+	cell(pad + cellw, pad, (COLS - 2) * cellw, buf, UiNormal);
+	cell(pad + (COLS - 1) * cellw, pad, cellw, "›", UiAccent);
 
 	for (i = 0; i < COLS; i++)
 		cell(pad + i * cellw, pad + rowh, cellw, weekdays[i],
-		     i >= 5 ? SchemeAccent : SchemeNorm);
+		     i >= 5 ? UiAccent : UiNormal);
 
 	pos = firstweekday(year, month);
 	n = daysinmonth(year, month);
 	for (d = 1; d <= n; d++, pos++) {
-		s = SchemeNorm;
+		s = UiNormal;
 		if (d == today.tm_mday && month == today.tm_mon
 		    && year == today.tm_year + 1900)
-			s = SchemeToday;
+			s = UiSelected;
 		snprintf(buf, sizeof buf, "%d", d);
 		cell(pad + pos % COLS * cellw, pad + (2 + pos / COLS) * rowh,
 		     cellw, buf, s);
 	}
-	drw_map(drw, win, 0, 0, winw, winh);
+	popup_end(&ui);
 }
 
 /* move by delta months, staying within the years 1..9999 */
@@ -146,41 +118,11 @@ showtoday(void)
 static void
 setup(void)
 {
-	MonitorRect monitor = popup_monitor(dpy);
-	Clr border;
-	const char *names[2];
-	int i, x, y;
-	static const int pairs[SchemeLast][2] = { /* foreground, background */
-		[SchemeNorm]   = { ColorFg,       ColorBg },
-		[SchemeToday]  = { ColorOnAccent, ColorAccent },
-		[SchemeAccent] = { ColorAccent,   ColorBg },
-	};
-
-	screen = DefaultScreen(dpy);
-	root = RootWindow(dpy, screen);
-	loadcolors();
-
-	drw = drw_create(dpy, screen, root, 1, 1);
-	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
-		die("dwm-calendar: no fonts could be loaded");
-	for (i = 0; i < SchemeLast; i++) {
-		names[ColFg] = colors[pairs[i][0]];
-		names[ColBg] = colors[pairs[i][1]];
-		scheme[i] = drw_scm_create(drw, names, 2);
-	}
-	drw_clr_create(drw, &border, colors[ColorBorder]);
-
-	cellw = drw->fonts->h * 2;
-	rowh = drw->fonts->h + 8;
-	pad = drw->fonts->h / 2;
-	winw = COLS * cellw + 2 * pad;
-	winh = ROWS * rowh + 2 * pad;
-	drw_resize(drw, winw, winh);
-
-	x = monitor.x + monitor.w - winw - 2;
-	y = monitor.y + drw->fonts->h + 8;
-	win = popup_open(dpy, "dwm-calendar", x, y, winw, winh,
-	                 scheme[SchemeNorm][ColBg].pixel, border.pixel, ButtonPressMask);
+	popup_init(&ui, dpy);
+	popup_open(&ui, "dwm-calendar", UiRight, COLS, ROWS, ButtonPressMask);
+	cellw = ui.cell;
+	rowh = ui.row;
+	pad = ui.pad;
 }
 
 /* Refresh today before handling input, even if the clock changed while idle.
@@ -242,7 +184,7 @@ run(void)
 			break;
 		case VisibilityNotify:
 			if (ev.xvisibility.state != VisibilityUnobscured)
-				XRaiseWindow(dpy, win);
+				XRaiseWindow(dpy, ui.win);
 			break;
 		case KeyPress:
 			switch (XLookupKeysym(&ev.xkey, 0)) {
@@ -261,7 +203,7 @@ run(void)
 				shift(-1);
 			} else if (ev.xbutton.button == Button5) {
 				shift(1);
-			} else if (x < 0 || y < 0 || x >= winw || y >= winh) {
+			} else if (x < 0 || y < 0 || x >= ui.width || y >= ui.height) {
 				return;
 			} else if (ev.xbutton.button == Button1
 			           && y >= pad && y < pad + rowh) {
@@ -282,7 +224,6 @@ int
 main(void)
 {
 	time_t now;
-	int i;
 
 	if (!setlocale(LC_CTYPE, ""))
 		fputs("dwm-calendar: no locale support\n", stderr);
@@ -300,9 +241,7 @@ main(void)
 
 	XUngrabPointer(dpy, CurrentTime);
 	XUngrabKeyboard(dpy, CurrentTime);
-	for (i = 0; i < SchemeLast; i++)
-		free(scheme[i]);
-	drw_free(drw);
+	popup_free(&ui);
 	XCloseDisplay(dpy);
 	return 0;
 }

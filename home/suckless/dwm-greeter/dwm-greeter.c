@@ -26,6 +26,7 @@
 #include "session.h"
 #include "util.h"
 #include "../theme.h"
+#include "../ui/metrics.h"
 
 #define BACKGROUNDS_SYS "/usr/local/share/dwm-greeter/backgrounds"
 #define STATE_SYS       "/var/lib/greetd/dwm-greeter-state"
@@ -703,11 +704,7 @@ authenticate_and_start(const Session *sess, const char *custom, const char *pass
 static void
 ui_init(void)
 {
-	static const char *fonts[] = {
-		"JetBrains Mono:size=10",
-		"Symbols Nerd Font:size=10",
-		"monospace:size=10",
-	};
+	static const char *fonts[] = UI_FONTS;
 	XSetWindowAttributes swa;
 	int i, fh, max_menu_h, init_menu_h, init_nvis;
 	struct timespec ts = { .tv_sec = 0, .tv_nsec = 10000000L };
@@ -731,7 +728,7 @@ ui_init(void)
 
 	fh = drw->fonts->h;
 	lrpad = fh;
-	bh = fh + 8;
+	bh = UI_ROW_HEIGHT(fh);
 	max_menu_h = 1 + bh + 1 + MAX_VISIBLE_LINES * bh;
 	drw_resize(drw, (unsigned int)sw, (unsigned int)(max_menu_h > bh ? max_menu_h : bh));
 

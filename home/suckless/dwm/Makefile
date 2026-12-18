@@ -12,7 +12,7 @@ all: dwm
 .c.o:
 	${CC} -c ${CFLAGS} -I$(THEMEDIR) $<
 
-${OBJ}: config.h config.mk $(THEMEDIR)/theme.h
+${OBJ}: config.h config.mk $(THEMEDIR)/theme.h $(THEMEDIR)/ui/metrics.h
 
 config.h:
 	test -f $@ || cp config.def.h $@
@@ -24,7 +24,8 @@ clean:
 	rm -f dwm ${OBJ} dwm-${VERSION}.tar.gz
 
 dist: clean
-	mkdir -p dwm-${VERSION}
+	mkdir -p dwm-${VERSION}/ui
+	cp $(THEMEDIR)/ui/metrics.h dwm-${VERSION}/ui/
 	cp -R $(THEMEDIR)/theme.h LICENSE README config.def.h config.mk\
 		dwm.1 drw.h util.h ${SRC} dwm.png transient.c dwm-${VERSION}
 	sed 's/^THEMEDIR = .*/THEMEDIR = ./' Makefile > dwm-$(VERSION)/Makefile

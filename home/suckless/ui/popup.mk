@@ -23,7 +23,7 @@ drw.o: ../ui/drw.c ../ui/drw.h ../ui/util.h
 util.o: ../ui/util.c ../ui/util.h
 	$(CC) -c $(CFLAGS) -o $@ ../ui/util.c
 
-popup.o: ../ui/popup.c ../ui/popup.h ../ui/util.h
+popup.o: ../ui/popup.c ../ui/popup.h ../ui/util.h ../ui/drw.h ../ui/metrics.h ../theme.h
 	$(CC) -c $(CFLAGS) -o $@ ../ui/popup.c
 
 clean:

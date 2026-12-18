@@ -13,7 +13,6 @@
 #include "drw.h"
 #include "popup.h"
 #include "util.h"
-#include "../theme.h"
 
 typedef struct {
 	const char *icon, *label, *shortcut, *aliases;
@@ -22,13 +21,10 @@ typedef struct {
 
 #include "config.h"
 
-enum { Normal, Focus, Accent, Border, Input, NSchemes };
 enum { Count = LENGTH(commands) };
 static Display *dpy;
-static Window win;
-static Drw *drw;
-static Clr *scheme[NSchemes];
-static int width, height, row, top, pad, rows;
+static Popup ui;
+static int rows;
 static int matches[Count], total, first, selected, preview;
 static wchar_t keys[Count][256], query[64];
 
@@ -72,93 +68,41 @@ filter(void)
 }
 
 static void
-text(int style, int x, int y, int w, int h, const char *s)
-{
-	if (w > 0) {
-		drw_setscheme(drw, scheme[style]);
-		drw_text(drw, x, y, w, h, 0, s, 0);
-	}
-}
-
-static void
-box(int style, int x, int y, int w, int h, int filled)
-{
-	drw_setscheme(drw, scheme[style]);
-	drw_rect(drw, x, y, w, h, filled, filled);
-}
-
-/* Draw shortcuts from the right edge, one key per cap. */
-static int
-shortcut(int style, int right, int y, const char *keys)
-{
-	char copy[80], *key;
-
-	snprintf(copy, sizeof copy, "%s", keys);
-	while (*copy) {
-		key = strrchr(copy, ' ');
-		if (key)
-			*key++ = '\0';
-		else
-			key = copy;
-		int w = drw_fontset_getwidth(drw, key) + 10;
-		right -= w;
-		text(style, right + 5, y, w - 8, row, key);
-		box(style == Focus ? Focus : Border, right, y + 3, w, row - 6, 0);
-		right -= 3;
-		if (key == copy)
-			break;
-	}
-	return right;
-}
-
-static void
 draw(void)
 {
 	char input[sizeof query * 2];
+	int start = ui.pad + ui.cell, end = ui.width - 2 * ui.pad;
 	int visible = MAX(1, MIN(rows, total));
-	int h = top + visible * row + pad;
-	int label = 2 * pad + row;
-	int right = width - 3 * pad;
-	int field = top - 2 * pad;
-	int end = width - 3 * pad;
 
-	if (height != h) {
-		height = h;
-		XResizeWindow(dpy, win, width, height);
-	}
-	box(Normal, 0, 0, width, height, 1);
-	box(Input, pad, pad, width - 2 * pad, field, 1);
-	box(Accent, pad, pad, width - 2 * pad, field, 0);
-	text(Input, 2 * pad, pad + 1, row, field - 2, ">");
+	popup_begin(&ui, visible + 1);
+	popup_text(&ui, UiAccent, ui.pad, ui.pad, ui.cell, "", 1);
 	if (preview) {
-		int w = drw_fontset_getwidth(drw, "Preview");
-		text(Input, end - w, pad + 1, w + 1, field - 2, "Preview");
-		end -= w + 2 * pad;
+		int w = drw_fontset_getwidth(ui.drw, "Перегляд");
+		popup_text(&ui, UiAccent, end - w, ui.pad, w, "Перегляд", 0);
+		end -= w + ui.pad;
 	}
-	int start = 2 * pad + drw_fontset_getwidth(drw, ">") + 2;
 	snprintf(input, sizeof input, "%ls", query);
 	const char *s = input;
-	while (*s && (int)drw_fontset_getwidth(drw, s) + 3 > end - start) {
+	while (*s && (int)drw_fontset_getwidth(ui.drw, s) + 2 > end - start) {
 		s++;
 		while ((*s & 0xc0) == 0x80)
 			s++;
 	}
-	text(Input, start, pad + 1, end - start, field - 2, s);
-	box(Input, start + drw_fontset_getwidth(drw, s), pad + 5, 1, field - 10, 0);
-
+	popup_text(&ui, UiNormal, start, ui.pad, end - start,
+	           *query ? s : "Пошук команд…", 0);
+	if (*query) {
+		int x = start + drw_fontset_getwidth(ui.drw, s);
+		int h = ui.drw->fonts->h;
+		drw_setscheme(ui.drw, ui.scheme[UiAccent]);
+		drw_rect(ui.drw, x, ui.pad + (ui.row - h) / 2, 2, h, 1, 0);
+	}
 	if (!total)
-		text(Normal, label, top, right - label, row, "Команд не знайдено");
+		popup_item(&ui, 0, 0, "–", "Команд не знайдено", NULL);
 	for (int i = first; i < total && i < first + rows; i++) {
 		const Command *c = &commands[matches[i]];
-		int y = top + (i - first) * row, style = i == selected ? Focus : Normal;
-		box(style, pad, y, width - 2 * pad, row, 1);
-		text(style, 2 * pad, y, row, row, c->icon);
-		int limit = right;
-		if (width >= 24 * (int)drw->fonts->h)
-			limit = shortcut(style, right, y, c->shortcut) - pad;
-		text(style, label, y, limit - label, row, c->label);
+		popup_item(&ui, i - first, i == selected, c->icon, c->label, c->shortcut);
 	}
-	drw_map(drw, win, 0, 0, width, height);
+	popup_end(&ui);
 }
 
 static void
@@ -191,12 +135,13 @@ run(XIC ic)
 			int click = ev.type == ButtonPress;
 			int x = click ? ev.xbutton.x : ev.xmotion.x;
 			int y = click ? ev.xbutton.y : ev.xmotion.y;
-			int i = first + (y - top) / row;
-			if (click && (x < 0 || x >= width || y < 0 || y >= height))
+			int hit = popup_hit(&ui, x, y);
+			int i = first + hit;
+			if (click && (x < 0 || x >= ui.width || y < 0 || y >= ui.height))
 				return -1;
 			if (click && (ev.xbutton.button == Button4 || ev.xbutton.button == Button5))
 				move(ev.xbutton.button == Button4 ? -1 : 1);
-			else if (x >= pad && x < width - pad && y >= top && i < first + rows && i < total) {
+			else if (hit >= 0 && i < total) {
 				if (click && ev.xbutton.button == Button1)
 					return matches[i];
 				if (selected == i)
@@ -243,13 +188,6 @@ run(XIC ic)
 int
 main(int argc, char **argv)
 {
-	ThemeColors theme;
-	const int pairs[][2] = {
-		[Normal] = { ThemeFg, ThemeBg }, [Focus] = { ThemeOnAccent, ThemeAccent },
-		[Accent] = { ThemeAccent, ThemeBg }, [Border] = { ThemeBorder, ThemeBg },
-		[Input] = { ThemeFg, ThemeStBg },
-	};
-
 	if (argc == 2 && !strcmp(argv[1], "--preview"))
 		preview = 1;
 	else if (argc != 1)
@@ -262,41 +200,20 @@ main(int argc, char **argv)
 	XIM im = XOpenIM(dpy, NULL, NULL, NULL);
 	if (!im)
 		die("dwm-palette: cannot open input method");
-	MonitorRect m = popup_monitor(dpy);
-	drw = drw_create(dpy, DefaultScreen(dpy), DefaultRootWindow(dpy), 1, 1);
-	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
-		die("dwm-palette: cannot load fonts");
-	theme_colors(&theme);
-	for (int i = 0; i < NSchemes; i++) {
-		const char *names[] = { theme.c[pairs[i][0]], theme.c[pairs[i][1]] };
-		scheme[i] = drw_scm_create(drw, names, 2);
-	}
-	int line = drw->fonts->h;
-	int offset = MIN(m.h / 12, 3 * line);
-	pad = MAX(4, line / 3);
-	row = line + pad + 2;
-	top = row + 2 * pad + 2;
-	width = MIN(600, m.w - 2);
-	rows = MIN(maxrows, (m.h - offset - top - pad - 2) / row);
-	if (rows < 1 || width < 12 * line)
-		die("dwm-palette: screen too small");
-	height = top + rows * row + pad;
-	drw_resize(drw, width, height);
-	win = popup_open(dpy, "dwm-palette", m.x + (m.w - width - 2) / 2,
-	                 m.y + offset, width, height,
-	                 scheme[Normal][ColBg].pixel, scheme[Border][ColFg].pixel,
-	                 ButtonPressMask | PointerMotionMask);
+	popup_init(&ui, dpy);
+	rows = MIN(maxrows, ui.available - 1);
+	if (rows < 1)
+		die("dwm-palette: monitor too small");
+	popup_open(&ui, "dwm-palette", UiCenter, 11, rows + 1, ButtonPressMask | PointerMotionMask);
 	XIC ic = XCreateIC(im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
-	                  XNClientWindow, win, XNFocusWindow, win, NULL);
+	                  XNClientWindow, ui.win, XNFocusWindow, ui.win, NULL);
 	if (!ic)
 		die("dwm-palette: cannot create input context");
 	XSetICFocus(ic);
 	int choice = run(ic);
 	XDestroyIC(ic);
 	XCloseIM(im);
-	for (int i = 0; i < NSchemes; i++)
-		drw_scm_free(drw, scheme[i], 2);
-	drw_free(drw);
+	popup_free(&ui);
 	XCloseDisplay(dpy);
 	if (choice < 0)
 		return 0;
