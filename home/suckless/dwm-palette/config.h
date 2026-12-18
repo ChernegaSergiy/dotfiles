@@ -3,6 +3,7 @@ static const int maxrows = 10;
 
 /* Icon, command label, shortcut, search aliases, executable and arguments. */
 static const Command commands[] = {
+	{ "", "Центр керування", "", "dwm-control settings налаштування панель", { "dwm-control" } },
 	{ "", "Термінал", "Alt+Shift+Enter", "terminal shell st відкрити нове вікно", { "st" } },
 	{ "", "Файли · Yazi", "", "files explorer менеджер відкрити", { "st", "-e", "yazi" } },
 	{ "", "Браузер · Firefox", "", "browser web інтернет відкрити", { "firefox" } },

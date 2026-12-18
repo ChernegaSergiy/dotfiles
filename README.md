@@ -29,6 +29,7 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 | `dmenu` | Launcher |
 | `slstatus` | Text in the status bar |
 | `slock` | Screen locker |
+| `dwm-control` | Live desktop controls and device selection |
 | `dwm-palette` | Searchable desktop commands |
 | `dwm-power` | Centered power and session menu |
 | `dwm-calendar` | Month calendar that drops down below the bar |
@@ -41,7 +42,7 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 ### Requirements
 
 - A C compiler, `make` and `pkg-config`.
-- The X11 development packages listed in each program's `config.mk` or `Makefile`. `dwm-calendar`, `dwm-palette`, `dwm-power` and `dwm-greeter` require Xft and fontconfig. The calendar, palette and power menu also require Xinerama.
+- The X11 development packages listed in each program's `config.mk` or `Makefile`. `dwm-calendar`, `dwm-control`, `dwm-palette`, `dwm-power` and `dwm-greeter` require Xft and fontconfig. The calendar, control center, palette and power menu also require Xinerama.
 - The `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
 
 ### Copy the files
@@ -49,14 +50,14 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 - **New account:** copy the contents of `home/` into your home directory and keep the executable permissions.
 - **Existing account:** compare the files before you copy them.
 
-Keep `theme.h` and the shared `ui/` directory alongside the program directories in `~/suckless/`. The calendar, palette and power menu compile their own copies of the shared drawing and popup code.
+Keep `theme.h` and the shared `ui/` directory alongside the program directories in `~/suckless/`. The calendar, control center, palette and power menu compile their own copies of the shared drawing and popup code.
 
 ### Build and install
 
 ```sh
 make -C ~/suckless/dwm
 install -m 755 ~/suckless/dwm/dwm ~/.local/bin/dwm
-for app in dmenu dwm-calendar dwm-palette dwm-power st slstatus yazi-fm1; do
+for app in dmenu dwm-calendar dwm-control dwm-palette dwm-power st slstatus yazi-fm1; do
     make -C "$HOME/suckless/$app" PREFIX="$HOME/.local" install || break
 done
 make -C ~/suckless/slock
@@ -140,13 +141,13 @@ dwm-wallpaper loop           # a random theme every 15 minutes
 3. `dwm-theme-dunst` restarts Dunst, and `dwm-theme-st` recolors the open st terminals.
 4. The `DWM_*` palette goes to D-Bus and `systemd --user`.
 
-Programs that start later (dmenu, dwm-calendar, dwm-palette, dwm-power, st) read the theme file when they start.
+Programs that start later (dmenu, dwm-calendar, dwm-control, dwm-palette, dwm-power, st) read the theme file when they start.
 
 ### Who reads the theme file
 
 | Reader | How |
 | --- | --- |
-| dwm, dmenu, dwm-calendar, dwm-palette, dwm-power, st, dwm-greeter | `home/suckless/theme.h` |
+| dwm, dmenu, dwm-calendar, dwm-control, dwm-palette, dwm-power, st, dwm-greeter | `home/suckless/theme.h` |
 | `dwm-start`, `dwm-wallpaper`, `dwm-askpass` and the other scripts | `~/.local/lib/dwm/theme.sh` |
 
 The C programs use a built-in dark palette when no theme can be read at startup.
@@ -157,7 +158,7 @@ reload fails or finds no usable terminal colors, `st` keeps its previous palette
 
 | Keys | Used for |
 | --- | --- |
-| `DWM_BG`, `DWM_FG`, `DWM_BORDER`, `DWM_ACCENT`, `DWM_ON_ACCENT` | dwm, dmenu, dwm-calendar, dwm-palette, dwm-power, the greeter |
+| `DWM_BG`, `DWM_FG`, `DWM_BORDER`, `DWM_ACCENT`, `DWM_ON_ACCENT` | dwm, dmenu, dwm-calendar, dwm-control, dwm-palette, dwm-power, the greeter |
 | `DWM_ST_BG`, `DWM_ST_FG` | Terminal background and text |
 | `ST_0` ... `ST_15` | Terminal ANSI palette |
 | `DUNST_FRAME`, `DUNST_FG`, `DUNST_CRITICAL_FG` | Notifications |
@@ -234,6 +235,7 @@ Screenshots are saved to `~/Pictures` and copied to the clipboard.
 | Middle click on the window title | Move the window to the master area |
 | Left click on the status text | Open the calendar |
 | Middle click on the status text | Open a terminal |
+| Right click on the status text | Open the control center |
 
 ## Desktop appearance
 
@@ -242,10 +244,27 @@ The dwm bar, greeter and popups share the fonts and row height in
 The popups use the same one-pixel border, half-font padding and accent colors.
 Their widths are measured in calendar cells.
 
-`ui/popup.c` positions the calendar at the right edge and centers the menus
+`ui/popup.c` aligns the calendar and control center to the right edge and centers the other menus
 on the monitor under the pointer. Each popup starts directly below the visible
 dwm bar or at the top of the monitor when the bar is hidden. Filtering and
 confirmation dialogs move only the bottom edge.
+
+## Control center
+
+Right-click the status text or choose **Центр керування** in the command palette.
+Run `dwm-control` directly, optionally with `audio`, `wifi`, `bluetooth` or `theme`.
+Add `--preview` to read live values and print requested actions without applying them.
+
+- Type to filter the current page. Up/Down and Tab move the selection.
+- Use Left/Right or the wheel over a slider for 5% steps. Click the track to set a level.
+- Enter, Space or a click opens a page or toggles a setting. On volume and microphone rows this toggles mute.
+- Escape clears the filter, returns to the main page or closes the panel.
+- Audio lists default outputs and inputs. Wi-Fi opens `nmtui connect` in st for network selection.
+  Bluetooth lists paired devices. Selecting a theme runs `dwm-wallpaper` and closes the panel.
+
+The Makefile installs `control.sh` under `$PREFIX/lib/dwm/`. It uses `wpctl`,
+`pactl`, `jq`, `brightnessctl`, `dunstctl`, `nmcli`, `nmtui`, `bluetoothctl` and
+GNU `timeout`. The panel refreshes every three seconds while open.
 
 ## Command palette
 
