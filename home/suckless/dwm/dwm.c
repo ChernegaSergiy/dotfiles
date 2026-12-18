@@ -2102,21 +2102,42 @@ statusmenu(const Arg *arg)
 	static const char *const statuspages[] = { "calendar" };
 #endif
 	char text[sizeof stext], *at = text, *sep;
-	const char *cmd[] = { "dwm-control", "calendar", NULL };
+	char x[24], y[24];
+	const char *cmd[] = { "dwm-control", "calendar", NULL, NULL, NULL, NULL };
+	int left = 0, center = -1;
+	size_t i = 0;
 
 	memcpy(text, stext, sizeof text);
-	size_t i = 0, hit = 0;
-	while ((sep = strstr(at, " • "))) {
-		at = sep + strlen(" • ");
-		char saved = *at;
-		*at = '\0';
-		if (arg->i >= (int)drw_fontset_getwidth(drw, text))
-			hit = i + 1;
-		*at = saved;
+	int width = drw_fontset_getwidth(drw, text);
+	do {
+		sep = strstr(at, " • ");
+		char *next = sep ? sep + strlen(" • ") : NULL;
+		int end = width, right = width;
+		if (sep) {
+			*sep = '\0';
+			end = drw_fontset_getwidth(drw, text);
+			*sep = ' ';
+			char saved = *next;
+			*next = '\0';
+			right = drw_fontset_getwidth(drw, text);
+			*next = saved;
+		}
+		if (center < 0 && (arg->i < right || !sep) && i < LENGTH(statuspages)) {
+			center = (left + end) / 2;
+			cmd[1] = statuspages[i];
+		}
+		left = right;
+		at = next;
 		i++;
-	}
-	if (i + 1 == LENGTH(statuspages))
-		cmd[1] = statuspages[hit];
+	} while (at);
+	if (i == LENGTH(statuspages) && center >= 0) {
+		snprintf(x, sizeof x, "%d", selmon->wx + selmon->ww - width - 2 + center);
+		snprintf(y, sizeof y, "%d", selmon->by + bh / 2);
+		cmd[2] = "--anchor";
+		cmd[3] = x;
+		cmd[4] = y;
+	} else
+		cmd[1] = "calendar";
 	spawn(&(Arg){ .v = cmd });
 }
 

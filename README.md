@@ -39,7 +39,7 @@ Most programs in `home/suckless/` come with source code and a `config.h` used to
 ### Requirements
 
 - A C compiler, `make` and `pkg-config`.
-- The X11 development packages listed in each program's `config.mk` or `Makefile`. `dwm-control` and `dwm-greeter` require Xft and fontconfig. `dwm-control` also requires Xinerama.
+- The X11 development packages listed in each program's `config.mk` or `Makefile`. `dwm-control` and `dwm-greeter` require Xft and fontconfig. `dwm-control` also requires Xinerama and Xext (Shape).
 - The `glib2` development headers (`gio-2.0`) for `yazi-fm1`.
 
 ### Copy the files
@@ -104,7 +104,7 @@ All of them are in `~/.local/bin/`.
 | `dwm-theme-st` | Recolors the open st terminals |
 | `dwm-askpass` | Password prompt for `cmd-polkit-agent`, built on dmenu; needs `jq` |
 | `dwm-screenshot` | Takes a screenshot with `area` or `full`; uses `maim`, `xclip` and `notify-send` |
-| `dwm-volume`, `dwm-brightness` | Volume and brightness keys; they use `wpctl`, `brightnessctl` and `dunstify` |
+| `dwm-volume`, `dwm-brightness` | Volume and brightness keys use `wpctl` and `brightnessctl` with `dwm-control osd` and a `dunstify` fallback |
 
 The media keys also use `playerctl`.
 
@@ -244,10 +244,24 @@ The dwm bar, greeter and popups share the fonts and row height in
 The popups use the same one-pixel border, half-font padding and accent colors.
 Their widths are measured in calendar cells.
 
-`ui/popup.c` aligns the calendar and control center to the right edge and centers the other menus
-on the monitor under the pointer. Each popup starts directly below the visible
-dwm bar or at the top of the monitor when the bar is hidden. Filtering and
-confirmation dialogs move only the bottom edge.
+### Window placement
+
+- Left-clicking a status block centers its popup under that block. dwm passes
+  the block center as `--anchor X Y` in root-window coordinates. The popup
+  stays within the monitor that received the click.
+- Right-clicking the status opens the control center at the right edge.
+  Direct launches use the monitor under the pointer. Search opens at the
+  top center, power in the middle of the screen and other pages at the top
+  right. Top-aligned windows start below the bar when it is visible.
+- Child pages and confirmations keep the original width and upper-left
+  corner. Only the bottom edge moves. A nested calendar centers its grid
+  inside the existing window.
+- Volume and brightness indicators appear at the bottom center for 1.3 seconds.
+  They leave keyboard focus alone and ignore clicks. Run `dwm-control osd volume 65`,
+  `dwm-control osd volume muted` or `dwm-control osd brightness 40` to
+  display an indicator without changing a device setting.
+- Dunst notifications appear in the upper right with 12 pixels of space
+  below the standard 28-pixel bar and 12 pixels at the right edge.
 
 ## Control center
 
@@ -275,12 +289,14 @@ print action requests without changing settings.
 ### Navigation
 
 - Use Up/Down, Tab, Shift+Tab or the wheel to navigate. Enter or a click activates the row.
-- Use Left/Right or the wheel over a slider for 5% steps. Click the track to set a level.
+- Right opens a submenu. Left goes back, just like Escape.
+- With an empty filter, use `+` and `-` for 5% steps on the selected slider.
+  Scroll directly over the track to adjust it or click it to set a level.
   Enter or Space on volume or microphone toggles mute. Enter on brightness opens presets.
 - Type to filter a list. Search matches Ukrainian and English keywords in any order.
   Backspace removes one character and Ctrl+U clears the filter.
 - Escape clears the filter, goes back to the previous page or closes the window.
-  Clicking outside closes it. The power menu also supports `h`, `j`, `k` and `l`.
+  Right-click or click the back arrow to go back. Clicking outside closes the window.
 - Lock runs `/usr/local/bin/slock`. Suspend runs `systemctl suspend`.
   Logout ends the current login session with `loginctl terminate-session self`.
   Logout, reboot and shutdown ask for confirmation with Cancel selected.

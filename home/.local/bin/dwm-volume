@@ -1,12 +1,12 @@
 #!/bin/sh
 #
-# dwm-volume - change the volume and show it in a notification.
+# dwm-volume - change the volume and show the current level.
 #
 # Usage: dwm-volume up|down|mute
 #
 # Exit status: 0 on success, 1 if wpctl fails, 2 on a wrong argument.
 #
-# Requires: wpctl, dunstify
+# Requires: wpctl, dwm-control (or dunstify as a fallback)
 
 # keep a dot as the decimal separator
 export LC_NUMERIC=C
@@ -27,12 +27,18 @@ case "$state" in
     *'[MUTED]'*)
         label="Звук вимкнено"
         level=0
+        value=muted
         ;;
     *)
         label="Гучність $percent%"
         level=$percent
+        value=$level
         ;;
 esac
+
+if command -v dwm-control >/dev/null 2>&1; then
+    dwm-control osd volume "$value" && exit 0
+fi
 
 # the stack tag replaces the previous notification instead of adding one
 dunstify -a dwm-volume -h string:x-dunst-stack-tag:dwm-volume \

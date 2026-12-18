@@ -1,13 +1,13 @@
 #!/bin/sh
 #
-# dwm-brightness - change the backlight and show it in a notification.
+# dwm-brightness - change the backlight and show the current level.
 #
 # Usage: dwm-brightness up|down
 #
 # Exit status: 0 on success, 1 if the backlight cannot be set, 2 on a wrong
 # argument.
 #
-# Requires: brightnessctl, dunstify
+# Requires: brightnessctl, dwm-control (or dunstify as a fallback)
 
 # 5% steps
 case "$1" in
@@ -20,6 +20,10 @@ esac
 state=$(brightnessctl -c backlight -m set "$step") || exit 1
 percent=$(printf '%s\n' "$state" | awk -F, '$4 ~ /^[0-9]+%$/ { print $4; exit }')
 [ -n "$percent" ] || exit 1
+
+if command -v dwm-control >/dev/null 2>&1; then
+    dwm-control osd brightness "${percent%\%}" && exit 0
+fi
 
 # the stack tag replaces the previous notification instead of adding one
 exec dunstify -a dwm-brightness -h string:x-dunst-stack-tag:dwm-brightness \

@@ -31,7 +31,7 @@ static const char *weekdays[] = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"
 #define ROWS CalendarRows
 
 static Popup *ui;
-static int cellw, rowh, pad;
+static int cellw, rowh, pad, left, nested;
 static int year, month;          /* shown, month is 0..11 */
 static struct tm today;
 
@@ -69,13 +69,15 @@ calendar_draw(void)
 	int i, d, pos, n, s;
 
 	popup_begin(ui, ROWS);
-	cell(pad, pad, cellw, "‹", UiAccent);
+	if (nested)
+		cell(pad, pad, cellw, "←", UiAccent);
+	cell(left, pad, cellw, "‹", UiAccent);
 	snprintf(buf, sizeof buf, "%s %d", months[month], year);
-	cell(pad + cellw, pad, (COLS - 2) * cellw, buf, UiNormal);
-	cell(pad + (COLS - 1) * cellw, pad, cellw, "›", UiAccent);
+	cell(left + cellw, pad, (COLS - 2) * cellw, buf, UiNormal);
+	cell(left + (COLS - 1) * cellw, pad, cellw, "›", UiAccent);
 
 	for (i = 0; i < COLS; i++)
-		cell(pad + i * cellw, pad + rowh, cellw, weekdays[i],
+		cell(left + i * cellw, pad + rowh, cellw, weekdays[i],
 		     i >= 5 ? UiAccent : UiNormal);
 
 	pos = firstweekday(year, month);
@@ -86,7 +88,7 @@ calendar_draw(void)
 		    && year == today.tm_year + 1900)
 			s = UiSelected;
 		snprintf(buf, sizeof buf, "%d", d);
-		cell(pad + pos % COLS * cellw, pad + (2 + pos / COLS) * rowh,
+		cell(left + pos % COLS * cellw, pad + (2 + pos / COLS) * rowh,
 		     cellw, buf, s);
 	}
 	popup_end(ui);
@@ -114,12 +116,14 @@ showtoday(void)
 }
 
 void
-calendar_init(Popup *popup)
+calendar_init(Popup *popup, int child)
 {
+	nested = child && popup->width >= (COLS + 2) * popup->cell + 2 * popup->pad;
 	ui = popup;
 	cellw = ui->cell;
 	rowh = ui->row;
 	pad = ui->pad;
+	left = (ui->width - COLS * cellw) / 2;
 	time_t now = time(NULL);
 	if (now == (time_t)-1 || !localtime_r(&now, &today))
 		die("dwm-control: cannot determine the local date");
@@ -159,7 +163,7 @@ calendar_refresh(void)
 	return (int)seconds * 1000;
 }
 
-/* Return 1 to go back and -1 for an outside click. */
+/* Global navigation and outside clicks are handled by dwm-control. */
 int
 calendar_event(XEvent *ev)
 {
@@ -167,7 +171,7 @@ calendar_event(XEvent *ev)
 		calendar_draw();
 	if (ev->type == KeyPress) {
 		switch (XLookupKeysym(&ev->xkey, 0)) {
-		case XK_Escape: case XK_q: return 1;
+		case XK_q: return 1;
 		case XK_Left: case XK_h: shift(-1); break;
 		case XK_Right: case XK_l: shift(1); break;
 		case XK_Up: case XK_k: shift(-12); break;
@@ -177,18 +181,18 @@ calendar_event(XEvent *ev)
 	}
 	if (ev->type == ButtonPress) {
 		int x = ev->xbutton.x, y = ev->xbutton.y;
-		if (x < 0 || y < 0 || x >= ui->width || y >= ui->height)
-			return -1;
 		if (ev->xbutton.button == Button4)
 			shift(-1);
 		else if (ev->xbutton.button == Button5)
 			shift(1);
 		else if (ev->xbutton.button == Button1 && y >= pad && y < pad + rowh) {
-			if (x < pad + cellw)
+			if (nested && x >= pad && x < pad + cellw)
+				return 1;
+			if (x >= left && x < left + cellw)
 				shift(-1);
-			else if (x >= pad + (COLS - 1) * cellw)
+			else if (x >= left + (COLS - 1) * cellw && x < left + COLS * cellw)
 				shift(1);
-			else
+			else if (x >= left && x < left + COLS * cellw)
 				showtoday();
 		}
 	}

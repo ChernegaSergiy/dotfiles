@@ -2,7 +2,7 @@
     monitor = 0
     follow = keyboard
     origin = top-right
-    offset = (12, 38)
+    offset = (12, 40)
     width = (184, 340)
     height = (0, 320)
     font = JetBrainsMono Nerd Font Mono 10

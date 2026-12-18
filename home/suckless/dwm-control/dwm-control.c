@@ -35,6 +35,7 @@ static int visible[LENGTH(items)], count, total, rows, first, selected, page, pr
 static wchar_t query[64];
 static struct { int page, selected; wchar_t query[64]; } history[PageCount];
 static int depth, saved;
+static wchar_t saved_query[LENGTH(query)];
 static const Command *confirm, *chosen;
 static long long opened;
 static char backend[PATH_MAX], output[65536];
@@ -200,6 +201,8 @@ draw(void)
 	char title[512];
 	int n = MAX(1, MIN(rows, total));
 	const char *hint = preview ? "Перегляд" : acting ? "…" : failed ? "Помилка" : "";
+	if (!*hint && !*query && total && items[visible[selected]].percent >= 0)
+		hint = "− / +";
 	int w = drw_fontset_getwidth(ui.drw, hint);
 	int end = ui.width - 2 * ui.pad;
 	popup_begin(&ui, n + 1);
@@ -211,7 +214,7 @@ draw(void)
 		snprintf(title, sizeof title, "%ls", query);
 	else
 		snprintf(title, sizeof title, "%s", pages[page].title);
-	popup_text(&ui, UiAccent, ui.pad, ui.pad, ui.cell, depth || confirm ? "‹" : pages[page].icon, 1);
+	popup_text(&ui, UiAccent, ui.pad, ui.pad, ui.cell, depth || confirm || *query ? "←" : pages[page].icon, 1);
 	int start = ui.pad + ui.cell, room = end - start - ui.pad - w;
 	const char *text = title;
 	if (*query) {
@@ -305,15 +308,8 @@ enter(int next, int index, const wchar_t *search)
 	wcscpy(query, search);
 	refresh = 0;
 	dirty = 1;
-	int cols = page == Calendar ? CalendarCols : page == Power ? 7 : columns;
-	int lines = page == Calendar ? CalendarRows : rows + 1;
-	Anchor anchor = page == Power || page == Search ? UiCenter : UiRight;
-	if (!ui.win)
-		popup_open(&ui, "dwm-control", anchor, cols, lines, ButtonPressMask | PointerMotionMask);
-	else
-		popup_layout(&ui, anchor, cols, lines);
 	if (page == Calendar)
-		calendar_init(&ui);
+		calendar_init(&ui, depth > 0);
 	else if (page == Power || page == Search)
 		static_page();
 }
@@ -323,7 +319,7 @@ navigate(int next)
 {
 	if (next < 0 || next == page)
 		return;
-	if (next == Calendar && (ui.available < CalendarRows || ui.span < CalendarCols * ui.cell + 2 * ui.pad)) {
+	if (next == Calendar && (ui.available < CalendarRows || ui.width < CalendarCols * ui.cell + 2 * ui.pad)) {
 		failed = 1;
 		return;
 	}
@@ -348,6 +344,7 @@ back(void)
 	if (confirm) {
 		confirm = NULL;
 		selected = saved;
+		wcscpy(query, saved_query);
 		static_page();
 	} else if (*query) {
 		query[0] = 0;
@@ -387,6 +384,7 @@ activate(int delta, int value)
 			confirm = command;
 			opened = now();
 			saved = selected;
+			wcscpy(saved_query, query);
 			selected = first = 0;
 			query[0] = 0;
 			static_page();
@@ -434,6 +432,28 @@ activate(int delta, int value)
 	return NULL;
 }
 
+/* Handle navigation before the page can consume the key or pointer event. */
+static int
+navigation(XEvent *ev)
+{
+	if (ev->type == KeyPress) {
+		KeySym key = XLookupKeysym(&ev->xkey, 0);
+		if (key == XK_Escape || (key == XK_Left && (ev->xkey.state & Mod1Mask)))
+			return back() ? -1 : 1;
+	}
+	if (ev->type == ButtonPress) {
+		int x = ev->xbutton.x, y = ev->xbutton.y;
+		if (x < 0 || x >= ui.width || y < 0 || y >= ui.height)
+			return -1;
+		if (ev->xbutton.button == Button3 || ev->xbutton.button == 8)
+			return back() ? -1 : 1;
+		if (page != Calendar && ev->xbutton.button == Button1 && y >= ui.pad && y < ui.pad + ui.row
+		    && x >= ui.pad && x < ui.pad + ui.cell && (depth || confirm || *query))
+			return back() ? -1 : 1;
+	}
+	return 0;
+}
+
 static const char *
 run(XIC ic)
 {
@@ -479,6 +499,13 @@ run(XIC ic)
 		if (XFilterEvent(&ev, None) || (ev.type != Expose && ev.type != KeyPress
 		    && ev.type != ButtonPress && ev.type != MotionNotify))
 			continue;
+		int nav = navigation(&ev);
+		if (nav < 0)
+			return NULL;
+		if (nav > 0) {
+			dirty = 1;
+			continue;
+		}
 		if (page == Calendar) {
 			int result = calendar_event(&ev);
 			if (result < 0 || (result && back()))
@@ -491,41 +518,34 @@ run(XIC ic)
 			int x = click ? ev.xbutton.x : ev.xmotion.x;
 			int y = click ? ev.xbutton.y : ev.xmotion.y;
 			int hit = popup_hit(&ui, x, y);
-			if (click && (x < 0 || x >= ui.width || y < 0 || y >= ui.height))
-				return NULL;
-			if (click && y < ui.pad + ui.row && ev.xbutton.button == Button1) {
-				if (depth || confirm || *query)
-					back();
-				else if (page == Main)
-					navigate(Search);
+			if (click && page == Main && !depth && !*query && y < ui.pad + ui.row
+			    && ev.xbutton.button == Button1) {
+				navigate(Search);
 				continue;
 			}
 			if (hit < 0 || first + hit >= total)
 				continue;
-			if (confirm && (!click || ev.xbutton.button != Button1 || now() - opened < 500))
+			if (confirm && !click)
 				continue;
+			Item *r = &items[visible[first + hit]];
+			int left = sliderleft(r), len = 3 * ui.cell;
+			int center = ui.pad + (hit + 1) * ui.row + ui.row / 2;
+			int track = left >= 0 && x >= left && x <= left + len
+			         && abs(y - center) <= ui.row / 3;
 			if (click && (ev.xbutton.button == Button4 || ev.xbutton.button == Button5)) {
 				int d = ev.xbutton.button == Button4 ? 1 : -1;
-				if (items[visible[first + hit]].percent >= 0) {
+				if (track) {
 					selected = first + hit;
 					activate(d, -1);
-				} else if (total > rows) {
-					first = MAX(0, MIN(total - rows, first - d));
-					selected = first + hit;
 				} else
 					move(-d);
 				continue;
 			}
+			if (click && (ev.xbutton.button != Button1 || (confirm && now() - opened < 500)))
+				continue;
 			selected = first + hit;
-			if (click && ev.xbutton.button == Button1) {
-				Item *r = &items[visible[selected]];
-				int left = sliderleft(r);
-				int len = 3 * ui.cell;
-				int value = -1;
-				if (left >= 0 && x >= left && x <= left + len)
-					value = (x - left) * 100 / len;
-				launch = activate(0, value);
-			}
+			if (click)
+				launch = activate(0, track ? (x - left) * 100 / len : -1);
 		} else if (ev.type == KeyPress) {
 			int n = XwcLookupString(ic, &ev.xkey, buf, LENGTH(buf), &key, &status);
 			size_t len = wcslen(query);
@@ -533,37 +553,38 @@ run(XIC ic)
 				continue;
 			if (status == XLookupChars)
 				key = NoSymbol;
-			if (page == Power) {
-				switch (key) {
-				case XK_h: case XK_k: case XK_Left: key = XK_Up; break;
-				case XK_l: case XK_j: case XK_Right: key = XK_Down; break;
-				default: break;
-				}
-			}
 			switch (key) {
-			case XK_Escape:
-				if (back())
-					return NULL;
-				break;
 			case XK_Up: case XK_ISO_Left_Tab: move(-1); break;
 			case XK_Tab: move(ev.xkey.state & ShiftMask ? -1 : 1); break;
 			case XK_Down: move(1); break;
-			case XK_Left: case XK_Right:
-				if (total && items[visible[selected]].percent >= 0)
-					activate(key == XK_Right ? 1 : -1, -1);
-				else if (key == XK_Left && depth)
-					back();
-				else if (key == XK_Right && total && !strcmp(items[visible[selected]].action, "page"))
-					activate(0, -1);
+			case XK_Left:
+				if (back())
+					return NULL;
 				break;
+			case XK_Right:
+				if (total && !confirm) {
+					Item *r = &items[visible[selected]];
+					if (!strcmp(r->action, "page") || (r->command && r->command->question)
+					    || (page == Main && !strcmp(r->action, "brightness")))
+						activate(0, -1);
+				}
+				break;
+			case XK_plus: case XK_minus: case XK_KP_Add: case XK_KP_Subtract:
+				if (!*query && total && items[visible[selected]].percent >= 0) {
+					activate(key == XK_plus || key == XK_KP_Add ? 1 : -1, -1);
+					break;
+				}
+				/* fall through */
 			case XK_space:
-				if (!*query) {
-					launch = activate(0, -1);
+				if (key == XK_space && !*query) {
+					if (total && (!strcmp(items[visible[selected]].action, "volume")
+					           || !strcmp(items[visible[selected]].action, "mic")))
+						activate(0, -1);
 					break;
 				}
 				/* fall through */
 			default:
-				if (page == Power)
+				if (confirm)
 					break;
 				if ((ev.xkey.state & ControlMask) && key == XK_u) {
 					query[0] = 0;
@@ -591,9 +612,22 @@ run(XIC ic)
 	}
 }
 
+static int
+coordinate(const char *s)
+{
+	char *end;
+	long n = strtol(s, &end, 10);
+	if (s == end || *end || n < SHRT_MIN || n > SHRT_MAX)
+		die("dwm-control: invalid anchor coordinate");
+	return (int)n;
+}
+
 int
 main(int argc, char **argv)
 {
+	setlocale(LC_CTYPE, "");
+	if (argc == 4 && !strcmp(argv[1], "osd"))
+		return osd(argv[2], argv[3]);
 	ssize_t len = readlink("/proc/self/exe", backend, sizeof backend - 1);
 	if (len < 0 || len >= (ssize_t)sizeof backend - 1)
 		die("dwm-control: cannot locate executable");
@@ -605,6 +639,8 @@ main(int argc, char **argv)
 	if (access(backend, X_OK))
 		strcpy(base, "/control.sh");
 
+	Point point;
+	const Point *anchor = NULL;
 	const char *name = strrchr(argv[0], '/');
 	name = name ? name + 1 : argv[0];
 	if (!strcmp(name, "dwm-calendar")) page = Calendar;
@@ -613,8 +649,15 @@ main(int argc, char **argv)
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--preview"))
 			preview = 1;
-		else if (!strcmp(argv[i], "--help")) {
-			printf("usage: dwm-control [--preview] [page]\npages:");
+		else if (!strcmp(argv[i], "--anchor")) {
+			if (i + 2 >= argc)
+				die("dwm-control: --anchor requires X Y");
+			point.x = coordinate(argv[++i]);
+			point.y = coordinate(argv[++i]);
+			anchor = &point;
+		} else if (!strcmp(argv[i], "--help")) {
+			printf("usage: dwm-control [--preview] [--anchor X Y] [page]\n"
+			       "       dwm-control osd volume|brightness LEVEL\npages:");
 			for (int j = 0; j < PageCount; j++)
 				printf(" %s", pages[j].id);
 			putchar('\n');
@@ -624,19 +667,24 @@ main(int argc, char **argv)
 	}
 	if (access(backend, X_OK) && page != Calendar && page != Power)
 		die("dwm-control: control.sh not found");
-	setlocale(LC_CTYPE, "");
 	if (!(dpy = XOpenDisplay(NULL)))
 		die("dwm-control: cannot open display");
 	XSetLocaleModifiers("@im=none");
 	XIM im = XOpenIM(dpy, NULL, NULL, NULL);
 	if (!im)
 		die("dwm-control: cannot open input method");
-	popup_init(&ui, dpy);
+	popup_init(&ui, dpy, anchor);
 	rows = MIN(maxrows, ui.available - 1);
 	if (rows < 1)
 		die("dwm-control: monitor too small");
 	if (page == Calendar && (ui.available < CalendarRows || ui.span < CalendarCols * ui.cell + 2 * ui.pad))
 		die("dwm-control: monitor too small for calendar");
+	Anchor placement = anchor ? UiBlock : page == Power ? UiCenter :
+	                   page == Search ? UiTop : UiRight;
+	int cols = page == Calendar ? CalendarCols : page == Power ? 7 : columns;
+	int lines = page == Calendar ? CalendarRows : page == Power ?
+	            MIN(rows, (int)LENGTH(power)) + 1 : rows + 1;
+	popup_open(&ui, "dwm-control", placement, cols, lines, ButtonPressMask | PointerMotionMask);
 	enter(page, 0, L"");
 	XIC ic = XCreateIC(im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
 	                  XNClientWindow, ui.win, XNFocusWindow, ui.win, NULL);

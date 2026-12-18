@@ -14,7 +14,7 @@
 typedef struct { int x, y, w, h; } MonitorRect;
 
 static MonitorRect
-popup_monitor(Display *dpy)
+popup_monitor(Display *dpy, const Point *point)
 {
 	int screen = DefaultScreen(dpy), n = 0, x = 0, y = 0, dx, dy;
 	MonitorRect r = { 0, 0, DisplayWidth(dpy, screen), DisplayHeight(dpy, screen) };
@@ -23,8 +23,12 @@ popup_monitor(Display *dpy)
 	unsigned int mask;
 
 	if (info) {
-		XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child,
-		              &x, &y, &dx, &dy, &mask);
+		if (point) {
+			x = point->x;
+			y = point->y;
+		} else
+			XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child,
+			              &x, &y, &dx, &dy, &mask);
 		for (int i = 0; i < n; i++) {
 			MonitorRect m = { info[i].x_org, info[i].y_org, info[i].width, info[i].height };
 			if (!i)
@@ -57,6 +61,8 @@ openwindow(Display *dpy, char *name, int x, int y, int w, int h,
 	XSetClassHint(dpy, win, &hint);
 	XStoreName(dpy, win, name);
 	XMapRaised(dpy, win);
+	if (!buttons)
+		return win;
 	/* The launching shortcut or mouse button may still hold a grab. */
 	for (int i = 0; i < 1000; i++) {
 		if (!keyboard)
@@ -105,7 +111,7 @@ topbarheight(Display *dpy, MonitorRect m)
 }
 
 void
-popup_init(Popup *p, Display *dpy)
+popup_init(Popup *p, Display *dpy, const Point *point)
 {
 	static const char *fonts[] = UI_FONTS;
 	static const int pairs[][2] = {
@@ -115,7 +121,7 @@ popup_init(Popup *p, Display *dpy)
 		[UiBorder]   = { ThemeBorder, ThemeBg },
 	};
 	ThemeColors t;
-	MonitorRect m = popup_monitor(dpy);
+	MonitorRect m = popup_monitor(dpy, point);
 	int bar = topbarheight(dpy, m);
 
 	p->drw = drw_create(dpy, DefaultScreen(dpy), DefaultRootWindow(dpy), 1, 1);
@@ -131,30 +137,37 @@ popup_init(Popup *p, Display *dpy)
 	p->pad = UI_PADDING(fh);
 	p->cell = UI_CELL_WIDTH(fh);
 	p->origin = m.x;
+	p->monitor_y = m.y;
+	p->monitor_h = m.h;
+	p->x = point ? point->x : m.x;
 	p->win = None;
 	p->y = m.y + bar;
 	p->span = m.w - 2 * UI_BORDER;
 	p->available = (m.h - bar - 2 * (p->pad + UI_BORDER)) / p->row;
 }
 
+/* Choose an anchor once. Child pages can only resize the lower edge. */
 void
-popup_layout(Popup *p, Anchor anchor, int cols, int rows)
+popup_open(Popup *p, char *name, Anchor anchor, int cols, int rows, unsigned int events)
 {
 	int w = MIN(p->span, cols * p->cell + 2 * p->pad);
 	if (rows > p->available || rows < 1 || w < 5 * p->cell)
 		die("dwm-control: monitor too small");
-	p->x = p->origin + (p->span - w) / (anchor == UiRight ? 1 : 2);
 	p->width = w;
 	p->height = rows * p->row + 2 * p->pad;
+	int last = p->origin + p->span - w;
+	if (anchor == UiBlock) {
+		int x = p->x - w / 2 - UI_BORDER;
+		p->x = MAX(p->origin, MIN(last, x));
+	} else if (anchor == UiRight)
+		p->x = last;
+	else
+		p->x = p->origin + (p->span - w) / 2;
+	if (anchor == UiCenter)
+		p->y = p->monitor_y + (p->monitor_h - p->height - 2 * UI_BORDER) / 2;
+	else if (anchor == UiBottom)
+		p->y = MAX(p->y, p->monitor_y + p->monitor_h - p->height - 2 * UI_BORDER - 2 * p->row);
 	drw_resize(p->drw, w, p->height);
-	if (p->win)
-		XMoveResizeWindow(p->drw->dpy, p->win, p->x, p->y, w, p->height);
-}
-
-void
-popup_open(Popup *p, char *name, Anchor anchor, int cols, int rows, unsigned int events)
-{
-	popup_layout(p, anchor, cols, rows);
 	p->win = openwindow(p->drw->dpy, name, p->x, p->y, p->width, p->height,
 	                    p->scheme[UiNormal][ColBg].pixel,
 	                    p->scheme[UiBorder][ColFg].pixel, events);
@@ -165,6 +178,8 @@ void
 popup_begin(Popup *p, int rows)
 {
 	int h = rows * p->row + 2 * p->pad;
+	if (h > (int)p->drw->h)
+		drw_resize(p->drw, p->width, h);
 	if (h != p->height) {
 		p->height = h;
 		XResizeWindow(p->drw->dpy, p->win, p->width, h);

@@ -14,7 +14,8 @@ typedef struct {
 } Command;
 
 enum { CalendarRows = 8, CalendarCols = 7 };
-void calendar_init(Popup *popup);
+void calendar_init(Popup *popup, int child);
 int calendar_refresh(void);
 void calendar_draw(void);
 int calendar_event(XEvent *ev);
+int osd(const char *kind, const char *level);
